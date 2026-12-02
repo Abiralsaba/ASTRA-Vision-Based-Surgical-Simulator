@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": ["./src/*"],
+      "@astra/vision-engine": ["../vision-engine/src/index.ts"],
+      "@astra/simulation-engine": ["../simulation-engine/src/index.ts"]
+    }
+  },
+  "include": ["src", "vite.config.ts"]
+}
