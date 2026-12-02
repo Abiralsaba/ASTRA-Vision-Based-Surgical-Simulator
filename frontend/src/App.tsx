@@ -1,0 +1,57 @@
+import { useEffect } from 'react';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Navbar } from './components/layout/Navbar';
+import { Footer } from './components/layout/Footer';
+import { LandingPage } from './pages/LandingPage';
+import { LibraryPage } from './pages/LibraryPage';
+import { SpecialtyPage } from './pages/SpecialtyPage';
+import { BriefingPage } from './pages/BriefingPage';
+import { CalibrationPage } from './pages/CalibrationPage';
+import { SimulatorPage } from './pages/SimulatorPage';
+import { ResultsPage } from './pages/ResultsPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { AuthPage } from './pages/AuthPage';
+import { useAstraStore } from './store/useAstraStore';
+
+function AppShell() {
+  const location = useLocation();
+  const hydrateAuth = useAstraStore((s) => s.hydrateAuth);
+  const isSimRoute = location.pathname.startsWith('/simulate');
+
+  useEffect(() => {
+    void hydrateAuth();
+  }, [hydrateAuth]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [location.pathname]);
+
+  return (
+    <>
+      <Navbar />
+      <main>
+        <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/library" element={<LibraryPage />} />
+          <Route path="/library/:specialtyId" element={<SpecialtyPage />} />
+          <Route path="/briefing/:moduleId" element={<BriefingPage />} />
+          <Route path="/calibration/:moduleId" element={<CalibrationPage />} />
+          <Route path="/simulate/:moduleId" element={<SimulatorPage />} />
+          <Route path="/results/:sessionId" element={<ResultsPage />} />
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/auth" element={<AuthPage />} />
+          <Route path="*" element={<LandingPage />} />
+        </Routes>
+      </main>
+      {!isSimRoute && <Footer />}
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AppShell />
+    </BrowserRouter>
+  );
+}
