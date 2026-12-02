@@ -1,0 +1,31 @@
+{
+  "name": "astra-surgical-simulator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ASTRA | Vision-Based Surgical Simulator — The Future of Surgical Training",
+  "type": "module",
+  "workspaces": [
+    "vision-engine",
+    "simulation-engine",
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "setup:mediapipe": "node scripts/setup-mediapipe.mjs",
+    "dev:frontend": "npm --workspace=@astra/frontend run dev",
+    "dev:backend": "npm --workspace=@astra/backend run dev",
+    "dev": "node scripts/dev.mjs",
+    "build:frontend": "npm --workspace=@astra/frontend run build",
+    "build:backend": "npm --workspace=@astra/backend run build",
+    "build": "npm run build:frontend && npm run build:backend",
+    "db:setup": "node scripts/setup-db.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "npm --workspace=@astra/vision-engine run typecheck && npm --workspace=@astra/simulation-engine run typecheck && npm --workspace=@astra/frontend run typecheck && npm --workspace=@astra/backend run typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^5.8.3",
+    "vitest": "^5.1.2"
+  }
+}

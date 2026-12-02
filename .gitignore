@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+
+# Build outputs
+dist/
+build/
+.vite/
+coverage/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# OS & editor files
+.DS_Store
+.vscode/
+*.log
+
+# Self-hosted downloaded binary model (re-fetched via scripts/setup-mediapipe.mjs)
+# Keep folder structure; optionally ignore large binary if regenerated, or track only manifest
+frontend/public/mediapipe/wasm/*.wasm
+frontend/public/mediapipe/wasm/*.js
+frontend/public/mediapipe/hand_landmarker.task
