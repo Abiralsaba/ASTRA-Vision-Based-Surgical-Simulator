@@ -16,7 +16,7 @@ describe('ASTRA Backend REST API + Live MySQL Integration', () => {
     expect(res.body.database).toBe('connected');
   });
 
-  it('GET /api/v1/catalog/specialties & modules return all 9 specialties and 5 playable modules', async () => {
+  it('GET /api/v1/catalog/specialties & modules return all 9 specialties and 7 playable modules', async () => {
     const specRes = await request(app).get('/api/v1/catalog/specialties');
     expect(specRes.status).toBe(200);
     expect(specRes.body.specialties).toHaveLength(9);
@@ -24,7 +24,7 @@ describe('ASTRA Backend REST API + Live MySQL Integration', () => {
     const modRes = await request(app).get('/api/v1/catalog/modules');
     expect(modRes.status).toBe(200);
     const playable = modRes.body.modules.filter((m: { status: string }) => m.status === 'available');
-    expect(playable).toHaveLength(5);
+    expect(playable).toHaveLength(7);
   });
 
   it('authenticates seeded Student and Instructor accounts and rejects invalid credentials', async () => {
@@ -125,6 +125,44 @@ describe('ASTRA Backend REST API + Live MySQL Integration', () => {
       .set('Authorization', `Bearer ${instructorToken}`);
     expect(instDash.status).toBe(200);
     expect(instDash.body.students.length).toBeGreaterThanOrEqual(2);
-    expect(instDash.body.criteria.length).toBeGreaterThanOrEqual(5);
+    expect(instDash.body.criteria.length).toBeGreaterThanOrEqual(7);
+  });
+
+  it('serves leaderboard rankings, saves MySQL user calibration profile, and exports instructor CSV', async () => {
+    const lbRes = await request(app).get('/api/v1/leaderboard');
+    expect(lbRes.status).toBe(200);
+    expect(lbRes.body.entries.length).toBeGreaterThanOrEqual(1);
+
+    const putCal = await request(app)
+      .put('/api/v1/profile/calibration')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({
+        version: 1,
+        calibratedAt: new Date().toISOString(),
+        sensitivity: 1.15,
+        depthSensitivity: 1.05,
+        filterAlgorithm: 'one_euro',
+        workspaceBounds: { xMin: -0.55, xMax: 0.55, yMin: -0.35, yMax: 0.45, zMin: -0.38, zMax: 0.38 },
+        hands: { left: { homePalm: { x: 0.32, y: 0.56 } }, right: { homePalm: { x: 0.68, y: 0.56 } } },
+      });
+    expect(putCal.status).toBe(200);
+    expect(putCal.body.saved).toBe(true);
+
+    const getCal = await request(app)
+      .get('/api/v1/profile/calibration')
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(getCal.status).toBe(200);
+    expect(getCal.body.calibration.sensitivity).toBe(1.15);
+
+    const studentCsvBlocked = await request(app)
+      .get('/api/v1/dashboard/instructor/export.csv')
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(studentCsvBlocked.status).toBe(403);
+
+    const csvRes = await request(app)
+      .get('/api/v1/dashboard/instructor/export.csv')
+      .set('Authorization', `Bearer ${instructorToken}`);
+    expect(csvRes.status).toBe(200);
+    expect(csvRes.text).toContain('session_id,student_name,student_email');
   });
 });
