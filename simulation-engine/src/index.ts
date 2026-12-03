@@ -8,3 +8,5 @@ export * from './modules/pegTransferEngine';
 export * from './modules/incisionEngine';
 export * from './modules/anatomyLabEngine';
 export * from './modules/deformableTissueEngine';
+export * from './modules/foreignBodyEngine';
+export * from './modules/needleManipulationEngine';
