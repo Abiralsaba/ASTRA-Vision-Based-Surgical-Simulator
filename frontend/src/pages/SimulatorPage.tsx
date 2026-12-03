@@ -10,6 +10,7 @@ import {
   Eye,
   Flag,
   Hand,
+  HelpCircle,
   Layers,
   Maximize2,
   Minimize2,
@@ -19,6 +20,8 @@ import {
   RefreshCw,
   RotateCcw,
   Sliders,
+  Volume2,
+  VolumeX,
   Wrench,
 } from 'lucide-react';
 import {
@@ -31,9 +34,11 @@ import {
 import {
   AnatomyLabEngine,
   DeformableTissueEngine,
+  ForeignBodyExtractionEngine,
   IncisionPrecisionEngine,
   InstrumentPickPlaceEngine,
   LaparoscopicPegTransferEngine,
+  NeedleManipulationEngine,
   SessionAssessmentRecorder,
   SofaHybridSoftBodyAdapter,
   computeFulcrumPose,
@@ -43,21 +48,28 @@ import {
   stepFulcrumJoints,
   type AnatomyLabState,
   type DeformableTissueModuleState,
+  type ForeignBodyState,
   type FulcrumJointState,
   type FulcrumPoseResult,
   type IncisionTrainerState,
+  type NeedleManipulationState,
   type OrganAssemblyId,
   type PegTransferState,
   type PickPlaceState,
   type TrainingMode,
 } from '@astra/simulation-engine';
 import { useHandTracking } from '../hooks/useHandTracking';
+import { useSimulatorShortcuts } from '../hooks/useSimulatorShortcuts';
+import { surgicalAudio } from '../services/surgicalAudio';
 import { HandOverlayCanvas } from '../components/vision/HandOverlayCanvas';
+import { GestureGuideModal } from '../components/simulator/GestureGuideModal';
 import { PickPlaceScene3D } from '../components/simulator/modules/PickPlaceScene3D';
 import { PegTransferScene3D } from '../components/simulator/modules/PegTransferScene3D';
 import { IncisionScene3D } from '../components/simulator/modules/IncisionScene3D';
 import { AnatomyLabScene3D } from '../components/simulator/modules/AnatomyLabScene3D';
 import { DeformableTissueScene3D } from '../components/simulator/modules/DeformableTissueScene3D';
+import { ForeignBodyScene3D } from '../components/simulator/modules/ForeignBodyScene3D';
+import { NeedleManipulationScene3D } from '../components/simulator/modules/NeedleManipulationScene3D';
 import { useAstraStore } from '../store/useAstraStore';
 
 const INSTRUMENT_TRAY: Array<{ type: SurgicalInstrumentType; label: string }> = [
@@ -143,6 +155,8 @@ export function SimulatorPage() {
   const [inputMode, setInputMode] = useState<'webcam' | 'pointer_fallback'>('webcam');
   const [sofaConnected, setSofaConnected] = useState(false);
   const [sofaInfo, setSofaInfo] = useState('Browser XPBD (60 FPS Local)');
+  const [audioMuted, setAudioMuted] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   // Webcam & MediaPipe Web Worker tracking
   const { videoRef, latestRef, telemetry, retryCamera } = useHandTracking(inputMode === 'webcam');
@@ -174,6 +188,9 @@ export function SimulatorPage() {
     new SofaHybridSoftBodyAdapter(import.meta.env.VITE_SOFA_WS_URL || 'ws://127.0.0.1:8765')
   );
   const deformableRef = useRef(new DeformableTissueEngine(sofaAdapterRef.current));
+  const foreignBodyRef = useRef(new ForeignBodyExtractionEngine());
+  const needleRef = useRef(new NeedleManipulationEngine());
+  const prevAudioSnapRef = useRef({ completed: 0, errors: 0, complete: false });
 
   const leftJointsRef = useRef<FulcrumJointState>(createNeutralFulcrumJoints('left'));
   const rightJointsRef = useRef<FulcrumJointState>(createNeutralFulcrumJoints('right'));
@@ -188,7 +205,9 @@ export function SimulatorPage() {
             ? 10
             : moduleId === 'cardio-anatomy-lab'
               ? 5
-              : 3;
+              : moduleId === 'basic-needle-manipulation'
+                ? 5
+                : 3;
 
     const rec = new SessionAssessmentRecorder({
       moduleId,
@@ -225,6 +244,12 @@ export function SimulatorPage() {
   const [anatomyState, setAnatomyState] = useState<AnatomyLabState>(() => anatomyRef.current.getState());
   const [deformState, setDeformState] = useState<DeformableTissueModuleState>(() =>
     deformableRef.current.getState()
+  );
+  const [foreignState, setForeignState] = useState<ForeignBodyState>(() =>
+    foreignBodyRef.current.getState()
+  );
+  const [needleState, setNeedleState] = useState<NeedleManipulationState>(() =>
+    needleRef.current.getState()
   );
 
   const [hudStats, setHudStats] = useState({
@@ -264,6 +289,9 @@ export function SimulatorPage() {
     incisionRef.current.reset();
     anatomyRef.current.setOrgan('heart', mode !== 'practice');
     deformableRef.current.reset();
+    foreignBodyRef.current.reset();
+    needleRef.current.reset();
+    prevAudioSnapRef.current = { completed: 0, errors: 0, complete: false };
     leftJointsRef.current = createNeutralFulcrumJoints('left');
     rightJointsRef.current = createNeutralFulcrumJoints('right');
     recorderRef.current = createRecorder();
@@ -272,6 +300,8 @@ export function SimulatorPage() {
     setIncisionState(incisionRef.current.getState());
     setAnatomyState(anatomyRef.current.getState());
     setDeformState(deformableRef.current.getState());
+    setForeignState(foreignBodyRef.current.getState());
+    setNeedleState(needleRef.current.getState());
     setPaused(false);
   }, [createRecorder, mode]);
 
@@ -319,7 +349,7 @@ export function SimulatorPage() {
     navigate(`/results/${sessionId}`);
   }, [navigate, recordCompletedReport]);
 
-  const toggleFullscreen = () => {
+  const toggleFullscreen = useCallback(() => {
     if (!document.fullscreenElement && containerRef.current) {
       void containerRef.current.requestFullscreen();
       setIsFullscreen(true);
@@ -327,7 +357,34 @@ export function SimulatorPage() {
       void document.exitFullscreen();
       setIsFullscreen(false);
     }
-  };
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    setAudioMuted((prev) => {
+      const next = !prev;
+      surgicalAudio.setMuted(next);
+      return next;
+    });
+  }, []);
+
+  useSimulatorShortcuts(
+    useMemo(
+      () => ({
+        onTogglePause: () => {
+          setPaused((p) => {
+            recorderRef.current.setPaused(!p);
+            return !p;
+          });
+        },
+        onRestart: handleRestart,
+        onToggleFullscreen: toggleFullscreen,
+        onToggleMute: toggleMute,
+        onToggleGuide: () => setGuideOpen((g) => !g),
+        onSelectInstrument: setActiveInstrument,
+      }),
+      [handleRestart, toggleFullscreen, toggleMute]
+    )
+  );
 
   const toggleSofaAdapter = () => {
     if (sofaConnected) {
@@ -385,11 +442,15 @@ export function SimulatorPage() {
       const leftCandidates =
         moduleId === 'basic-pick-place'
           ? pickPlaceRef.current.getHoverCandidates(prevLeftPos, 'left')
-          : [];
+          : moduleId === 'trauma-foreign-body'
+            ? foreignBodyRef.current.getHoverCandidates(prevLeftPos, 'left')
+            : [];
       const rightCandidates =
         moduleId === 'basic-pick-place'
           ? pickPlaceRef.current.getHoverCandidates(prevRightPos, 'right')
-          : [];
+          : moduleId === 'trauma-foreign-body'
+            ? foreignBodyRef.current.getHoverCandidates(prevRightPos, 'right')
+            : [];
 
       // 3. Process through DualHandVisionPipeline (filters + 8-state grab machine)
       const frame = pipelineRef.current.processFrame(
@@ -399,6 +460,11 @@ export function SimulatorPage() {
         latestRef.current.inferenceMs,
         inputMode === 'webcam' ? 'webcam' : 'synthetic'
       );
+
+      // Acoustic haptic cue on fresh grab lock
+      if (frame.left.state === 'GRABBING' || frame.right.state === 'GRABBING') {
+        surgicalAudio.playGrabClick();
+      }
 
       // Record tracking loss events safely
       if (frame.right.state === 'TRACKING_LOST' && frame.right.previousState !== 'TRACKING_LOST') {
@@ -511,6 +577,30 @@ export function SimulatorPage() {
         total = nextDef.totalTargets;
         complete = nextDef.complete;
         message = nextDef.statusMessage;
+      } else if (moduleId === 'trauma-foreign-body') {
+        const nextFor = foreignBodyRef.current.step(frame.left, frame.right, nowMs, recorderRef.current);
+        setForeignState(nextFor);
+        completed = nextFor.extractedCount;
+        total = nextFor.totalCount;
+        complete = nextFor.complete;
+        message = nextFor.statusMessage;
+      } else if (moduleId === 'basic-needle-manipulation') {
+        const dominant = frame.right.confidence >= frame.left.confidence ? frame.right : frame.left;
+        const mapped: HandInteractionSnapshot = {
+          ...dominant,
+          worldPosition: {
+            x: Math.max(-0.28, Math.min(0.28, dominant.worldPosition.x * 0.7)),
+            y: Math.max(0.015, Math.min(0.14, 0.04 + dominant.relativeDepth * 0.06)),
+            z: Math.max(-0.16, Math.min(0.16, -dominant.worldPosition.y * 0.6)),
+          },
+        };
+        const nextNeedle = needleRef.current.step(mapped, nowMs, recorderRef.current);
+        setNeedleState(nextNeedle);
+        frame.right = mapped;
+        completed = nextNeedle.completedBites;
+        total = nextNeedle.totalBites;
+        complete = nextNeedle.complete;
+        message = nextNeedle.statusMessage;
       }
 
       // 5. Record deterministic kinematics & 10 Hz replay sample
@@ -533,9 +623,22 @@ export function SimulatorPage() {
       if (nowMs - hudSyncRef.current >= 80) {
         hudSyncRef.current = nowMs;
         const live = recorderRef.current.getLiveMetrics();
+        const errCount = live.instrumentCollisions + live.unintendedContacts + live.droppedObjects;
+
+        // Trigger procedural Web Audio cues on state milestones
+        const prevA = prevAudioSnapRef.current;
+        if (complete && !prevA.complete) {
+          surgicalAudio.playSessionComplete();
+        } else if (completed > prevA.completed) {
+          surgicalAudio.playObjectiveChime();
+        } else if (errCount > prevA.errors) {
+          surgicalAudio.playAlertTone();
+        }
+        prevAudioSnapRef.current = { completed, errors: errCount, complete };
+
         setHudStats({
           elapsedSec: Math.floor(live.completionTimeMs / 1000),
-          errors: live.instrumentCollisions + live.unintendedContacts + live.droppedObjects,
+          errors: errCount,
           renderFps: f.value,
           completed,
           total,
@@ -721,6 +824,28 @@ export function SimulatorPage() {
 
           <button
             type="button"
+            onClick={toggleMute}
+            className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-200 hover:border-cyan-400/50"
+            title={audioMuted ? 'Unmute Surgical Audio (M)' : 'Mute Surgical Audio (M)'}
+          >
+            {audioMuted ? <VolumeX className="h-4 w-4 text-slate-500" /> : <Volume2 className="h-4 w-4 text-cyan-400" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setGuideOpen((g) => !g)}
+            className={`rounded-lg border p-1.5 transition ${
+              guideOpen
+                ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
+                : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-400/50'
+            }`}
+            title="Toggle Gesture & Shortcut Guide (G)"
+          >
+            <HelpCircle className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
             onClick={toggleFullscreen}
             className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-200 hover:border-cyan-400/50"
             title="Toggle Fullscreen"
@@ -823,7 +948,32 @@ export function SimulatorPage() {
               mode={mode}
             />
           )}
+
+          {moduleId === 'trauma-foreign-body' && (
+            <ForeignBodyScene3D
+              state={foreignState}
+              leftHand={hands.left}
+              rightHand={hands.right}
+              mode={mode}
+            />
+          )}
+
+          {moduleId === 'basic-needle-manipulation' && (
+            <NeedleManipulationScene3D
+              state={needleState}
+              dominantHand={hands.right}
+              mode={mode}
+            />
+          )}
         </Canvas>
+
+        <GestureGuideModal
+          open={guideOpen}
+          onClose={() => setGuideOpen(false)}
+          activeInstrument={activeInstrument}
+          leftHand={hands.left}
+          rightHand={hands.right}
+        />
 
         {/* ==================== TRACKING LOST / CAMERA ERROR SAFETY BANNER ==================== */}
         {anyTrackingLost && (
