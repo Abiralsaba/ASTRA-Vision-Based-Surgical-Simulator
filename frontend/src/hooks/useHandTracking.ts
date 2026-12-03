@@ -33,16 +33,18 @@ export interface LatestDetectionsRef {
 
 /**
  * Local-first React hook managing webcam capture, mirrored OffscreenCanvas -> ImageBitmap
- * transfer, dedicated MediaPipe HandLandmarker Web Worker, lighting analysis,
- * and graceful permission/disconnection error handling.
+ * transfer, dedicated MediaPipe HandLandmarker ES Module Web Worker, lighting analysis,
+ * React 19 StrictMode lifecycle safety, and graceful permission/disconnection recovery.
  */
 export function useHandTracking(enabled = true) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const workerRef = useRef<Worker | null>(null);
+  const workerReadyRef = useRef(false);
   const streamRef = useRef<MediaStream | null>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const inFlightRef = useRef(false);
   const rafRef = useRef<number | null>(null);
+  const runIdRef = useRef(0);
   const lastFrameTimeRef = useRef(0);
   const lastLightCheckRef = useRef(0);
   const fpsCounterRef = useRef({ frames: 0, startMs: performance.now(), fps: 0 });
@@ -65,6 +67,7 @@ export function useHandTracking(enabled = true) {
   });
 
   const stopCamera = useCallback(() => {
+    runIdRef.current += 1;
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -81,6 +84,8 @@ export function useHandTracking(enabled = true) {
 
   const startCamera = useCallback(async () => {
     stopCamera();
+    const myRunId = runIdRef.current;
+
     if (!navigator.mediaDevices?.getUserMedia) {
       setTelemetry((t) => ({
         ...t,
@@ -103,28 +108,39 @@ export function useHandTracking(enabled = true) {
         audio: false,
       });
 
+      // Abort cleanly if React StrictMode unmounted or Retry restarted while awaiting permission
+      if (myRunId !== runIdRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
       streamRef.current = stream;
       const track = stream.getVideoTracks()[0];
       if (track) {
         track.onended = () => {
-          setTelemetry((t) => ({
-            ...t,
-            cameraStatus: 'disconnected',
-            errorMessage: 'Camera disconnected. Reconnect your webcam and click Retry.',
-          }));
+          if (myRunId === runIdRef.current) {
+            setTelemetry((t) => ({
+              ...t,
+              cameraStatus: 'disconnected',
+              errorMessage: 'Camera disconnected. Reconnect your webcam and click Retry.',
+            }));
+          }
         };
       }
 
       const video = videoRef.current;
       if (video) {
         video.srcObject = stream;
-        await video.play();
+        await video.play().catch(() => {});
       }
 
-      setTelemetry((t) => ({ ...t, cameraStatus: 'loading_model' }));
+      if (myRunId !== runIdRef.current) return;
 
-      // Spin up local self-hosted MediaPipe worker if not already live
+      setTelemetry((t) => ({ ...t, cameraStatus: 'loading_model', errorMessage: null }));
+
+      // Spin up local self-hosted MediaPipe ES Module worker if not already live
       if (!workerRef.current) {
+        workerReadyRef.current = false;
         const worker = new Worker(
           new URL('../../../vision-engine/src/hand-tracker.worker.ts', import.meta.url),
           { type: 'module' }
@@ -134,6 +150,8 @@ export function useHandTracking(enabled = true) {
         worker.onmessage = (evt: MessageEvent) => {
           const msg = evt.data;
           if (msg.type === 'ready') {
+            workerReadyRef.current = true;
+            inFlightRef.current = false;
             setTelemetry((t) => ({
               ...t,
               cameraStatus: 'ready',
@@ -164,12 +182,23 @@ export function useHandTracking(enabled = true) {
             }
           } else if (msg.type === 'error') {
             inFlightRef.current = false;
+            workerReadyRef.current = false;
             setTelemetry((t) => ({
               ...t,
               cameraStatus: 'error',
               errorMessage: msg.message || 'Vision worker encountered an inference error.',
             }));
           }
+        };
+
+        worker.onerror = (err) => {
+          inFlightRef.current = false;
+          workerReadyRef.current = false;
+          setTelemetry((t) => ({
+            ...t,
+            cameraStatus: 'error',
+            errorMessage: err.message || 'Vision worker crashed during initialization.',
+          }));
         };
 
         const origin = window.location.origin;
@@ -179,11 +208,19 @@ export function useHandTracking(enabled = true) {
           modelPath: `${origin}/mediapipe/hand_landmarker.task`,
           preferGpu: true,
         });
-      } else {
+      } else if (workerReadyRef.current) {
         setTelemetry((t) => ({ ...t, cameraStatus: 'ready', errorMessage: null }));
+      } else {
+        // Re-initialize existing worker if previous init errored
+        const origin = window.location.origin;
+        workerRef.current.postMessage({
+          type: 'init',
+          wasmBasePath: `${origin}/mediapipe/wasm`,
+          modelPath: `${origin}/mediapipe/hand_landmarker.task`,
+          preferGpu: true,
+        });
       }
 
-      // Dedicated capture canvas (640x360 mirrored for fast Apple Silicon throughput)
       if (!captureCanvasRef.current) {
         const canvas = document.createElement('canvas');
         canvas.width = 640;
@@ -192,11 +229,15 @@ export function useHandTracking(enabled = true) {
       }
 
       const pump = () => {
+        if (myRunId !== runIdRef.current) return;
         rafRef.current = requestAnimationFrame(pump);
+
         const v = videoRef.current;
         const worker = workerRef.current;
         const canvas = captureCanvasRef.current;
-        if (!v || !worker || !canvas || v.readyState < 2 || inFlightRef.current) return;
+        if (!v || !worker || !canvas || v.readyState < 2 || !workerReadyRef.current || inFlightRef.current) {
+          return;
+        }
 
         const now = performance.now();
         if (now - lastFrameTimeRef.current < 28) return; // ~35 Hz capture ceiling
@@ -222,7 +263,15 @@ export function useHandTracking(enabled = true) {
         inFlightRef.current = true;
         createImageBitmap(canvas)
           .then((bitmap) => {
-            worker.postMessage({ type: 'frame', bitmap, timestampMs: Math.round(now) }, [bitmap]);
+            if (myRunId !== runIdRef.current || !workerRef.current) {
+              bitmap.close();
+              inFlightRef.current = false;
+              return;
+            }
+            workerRef.current.postMessage(
+              { type: 'frame', bitmap, timestampMs: Math.round(now) },
+              [bitmap]
+            );
           })
           .catch(() => {
             inFlightRef.current = false;
@@ -231,6 +280,7 @@ export function useHandTracking(enabled = true) {
 
       rafRef.current = requestAnimationFrame(pump);
     } catch (err) {
+      if (myRunId !== runIdRef.current) return;
       const name = err instanceof DOMException ? err.name : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
         setTelemetry((t) => ({
@@ -262,6 +312,7 @@ export function useHandTracking(enabled = true) {
     }
     return () => {
       stopCamera();
+      workerReadyRef.current = false;
       if (workerRef.current) {
         workerRef.current.postMessage({ type: 'close' });
         workerRef.current.terminate();
@@ -272,6 +323,7 @@ export function useHandTracking(enabled = true) {
 
   return {
     videoRef,
+    streamRef,
     latestRef,
     telemetry,
     retryCamera: startCamera,

@@ -159,7 +159,10 @@ export function SimulatorPage() {
   const [guideOpen, setGuideOpen] = useState(false);
 
   // Webcam & MediaPipe Web Worker tracking
-  const { videoRef, latestRef, telemetry, retryCamera } = useHandTracking(inputMode === 'webcam');
+  const { videoRef, streamRef, latestRef, telemetry, retryCamera } = useHandTracking(
+    inputMode === 'webcam'
+  );
+  const pipVideoRef = useRef<HTMLVideoElement | null>(null);
 
   // Pointer fallback ref (explicitly badged when webcam is unavailable or user toggles fallback)
   const pointerRef = useRef<PointerFallbackState>({
@@ -234,6 +237,7 @@ export function SimulatorPage() {
     left: createInitialHand('left'),
     right: createInitialHand('right'),
   });
+  const handsRef = useRef(hands);
   const [pickState, setPickState] = useState<PickPlaceState>(() => pickPlaceRef.current.getState());
   const [pegState, setPegState] = useState<PegTransferState>(() => pegTransferRef.current.getState());
   const [fulcrumPoses, setFulcrumPoses] = useState<{ left: FulcrumPoseResult; right: FulcrumPoseResult }>(() => ({
@@ -269,6 +273,15 @@ export function SimulatorPage() {
   const fpsAggRef = useRef({ frames: 0, start: performance.now(), value: 60 });
   const hudSyncRef = useRef(0);
   const finishingRef = useRef(false);
+
+  useEffect(() => {
+    if (displayMode === 'full3d' && inputMode === 'webcam' && pipVideoRef.current && streamRef.current) {
+      if (pipVideoRef.current.srcObject !== streamRef.current) {
+        pipVideoRef.current.srcObject = streamRef.current;
+        void pipVideoRef.current.play().catch(() => {});
+      }
+    }
+  }, [displayMode, inputMode, telemetry.cameraStatus, streamRef]);
 
   // Sync calibration & instrument selection into vision pipeline
   useEffect(() => {
@@ -437,8 +450,8 @@ export function SimulatorPage() {
             ];
 
       // 2. Gather module-specific hover candidates
-      const prevLeftPos = hands.left.worldPosition;
-      const prevRightPos = hands.right.worldPosition;
+      const prevLeftPos = handsRef.current.left.worldPosition;
+      const prevRightPos = handsRef.current.right.worldPosition;
       const leftCandidates =
         moduleId === 'basic-pick-place'
           ? pickPlaceRef.current.getHoverCandidates(prevLeftPos, 'left')
@@ -617,7 +630,9 @@ export function SimulatorPage() {
         rightTracked: !frame.right.isFrozen && frame.right.confidence > 0.5,
       });
 
-      setHands({ left: frame.left, right: frame.right });
+      const nextHands = { left: frame.left, right: frame.right };
+      handsRef.current = nextHands;
+      setHands(nextHands);
 
       // Throttle React HUD DOM updates to ~12 Hz for ultra-smooth 60 FPS WebGL
       if (nowMs - hudSyncRef.current >= 80) {
@@ -651,7 +666,7 @@ export function SimulatorPage() {
         });
       }
     },
-    [hands.left.worldPosition, hands.right.worldPosition, inputMode, latestRef, moduleId]
+    [inputMode, latestRef, moduleId]
   );
 
   // Pointer fallback event handlers (only active when user enables Pointer Fallback)
@@ -871,7 +886,7 @@ export function SimulatorPage() {
         onPointerUp={handleViewportPointerUp}
         onWheel={handleViewportWheel}
       >
-        {/* Background Live Webcam Feed when Experimental Overlay Mode is active */}
+        {/* Background Live Webcam Feed — kept 1px active in full3d so browser never throttles decoding */}
         <video
           ref={videoRef}
           playsInline
@@ -879,7 +894,7 @@ export function SimulatorPage() {
           className={
             displayMode === 'overlay' && inputMode === 'webcam'
               ? 'pointer-events-none absolute inset-0 h-full w-full -scale-x-100 object-cover opacity-55'
-              : 'hidden'
+              : 'pointer-events-none absolute h-px w-px opacity-0'
           }
         />
 
@@ -1178,12 +1193,7 @@ export function SimulatorPage() {
           <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-slate-800 bg-[#03060d]">
             {displayMode === 'full3d' && inputMode === 'webcam' && (
               <video
-                ref={(el) => {
-                  if (el && videoRef.current && videoRef.current.srcObject && el.srcObject !== videoRef.current.srcObject) {
-                    el.srcObject = videoRef.current.srcObject;
-                    void el.play().catch(() => {});
-                  }
-                }}
+                ref={pipVideoRef}
                 playsInline
                 muted
                 className="h-full w-full -scale-x-100 object-cover opacity-65"
