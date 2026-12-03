@@ -1,0 +1,32 @@
+name: ASTRA CI — Typecheck, Unit Tests & Production Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install monorepo dependencies
+        run: npm ci
+
+      - name: Strict TypeScript check across all 4 workspaces
+        run: npm run typecheck
+
+      - name: Run Vision & Simulation Engine synthetic test suites
+        run: npx vitest run tests/unit/
+
+      - name: Build Frontend & Backend production bundles
+        run: npm run build

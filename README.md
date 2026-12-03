@@ -12,12 +12,15 @@ ASTRA is an independent, production-quality educational surgical simulation plat
 
 - **100% Local Computer Vision Engine (`vision-engine/`):** Self-hosted `@mediapipe/tasks-vision` WASM + `hand_landmarker.task` running inside an isolated ES Web Worker with strict HTTP worker CSP (`connect-src 'self'`). Zero webcam video frames ever leave your device.
 - **Custom 8-State Grab & Object-Picking Engine:** Decoupled palm-anchor steering (`0.40·wrist + 0.15·4 MCPs`), aspect-corrected 7-pair median scale depth proxy, parallel-transported swing-twist wrist roll, selectable **One Euro / EMA / Kalman** filtering, hysteresis pinch thresholds, strict single-object ownership lock, and safe freeze on tracking loss.
-- **5 Playable Surgical Training Modules + 9-Specialty Mission Library:**
+- **7 Playable Surgical Training Modules + 9-Specialty Mission Library:**
   1. **Instrument Pick & Place** (`Basic Surgical Skills`) — Rapier rigid-body sterile tray, raycast/proximity priority selection, 4 surgical instruments.
   2. **Laparoscopic Peg Transfer** (`Laparoscopic Surgery`) — Fixed-trocar fulcrum kinematics ($R_y R_x R_z$), analytical IK, edge-triggered capture, armed mid-air bimanual handoff.
   3. **Incision Precision Trainer** (`General Surgery`) — Procedural wet vascularized tissue pad, deliberate scalpel engagement gating, millimeter path deviation, vascular danger zones.
   4. **Anatomy Interaction Lab** (`Cardiovascular Surgery`) — Switchable 3D Heart, Brain, Liver, and Kidney assemblies with hands-free orbit/zoom, clinical labels, and visual identification quiz.
   5. **Deformable Tissue Interaction** (`Neurosurgery`) — Real-time 60 FPS browser **XPBD** soft-tissue solver with strain monitoring + documented optional native **SofaPython3 (LGPL-2.1)** WebSocket FEM adapter.
+  6. **Foreign Body Extraction** (`Emergency & Trauma`) — Constrained cylindrical trauma cavity retrieval of metallic, glass, and cortical bone fragments into an emerald specimen basin.
+  7. **Curved Needle Manipulation** (`Basic Surgical Skills`) — 5-bite interrupted dermal suture arc drill with wrist pronation-supination alignment and progressive blue suture loop rendering.
+- **CV Filter Diagnostics Lab (`/diagnostics`), Surgical Audio Cues & Exports:** Interactive One Euro vs. EMA vs. Kalman waveform lab, procedural Web Audio haptic feedback cues, Cohort Leaderboard, MySQL-synced hand calibration profiles, and CSV/JSON clinical telemetry exports.
 - **Deterministic Performance Assessment & Replay:** Transparent weighted scoring across completion time, accuracy, path deviation, smoothness, stability, economy of motion, and safety, paired with 10 Hz kinematic session replay.
 - **Full-Stack Platform (`backend/` + `database/`):** Node.js + Express 5 REST API, normalized 16-table MySQL/MariaDB database, JWT authentication, Role-Based Access Control (Student & Instructor dashboards), cohort assignments, and editable rubric weights.
 
