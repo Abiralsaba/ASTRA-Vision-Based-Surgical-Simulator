@@ -57,7 +57,13 @@ async function main() {
     'utf8'
   );
   await conn.query(migrationSql);
-  console.log('[ASTRA DB] Applied migration 001_initial_schema.sql (16 normalized tables).');
+
+  const migration002 = fs.readFileSync(
+    path.join(rootDir, 'database', 'migrations', '002_user_preferences.sql'),
+    'utf8'
+  );
+  await conn.query(migration002);
+  console.log('[ASTRA DB] Applied migrations 001 + 002 (17 normalized tables).');
 
   // Seed roles
   await conn.query(`
@@ -95,6 +101,8 @@ async function main() {
     ['gen-incision-precision', 'general', 'incision-precision-trainer', 'Incision Precision Trainer', 'Module 03 · Controlled Scalpel Path Tracing & Vessel Avoidance', 'available', 'Intermediate', 6, 'surface-path', 'Continuous surface path deviation with vascular danger-zone scoring.', 75, [0.35, 0.10, 0.20, 0.20, 0.15]],
     ['cardio-anatomy-lab', 'cardiovascular', 'anatomy-interaction-lab', 'Anatomy Interaction Lab', 'Module 04 · Interactive 3D Organ Exploration & Structure Identification', 'available', 'Beginner', 7, 'anatomy-interactive', 'Interactive 3D multi-organ exploration and visual identification drill.', 120, [0.45, 0.15, 0.10, 0.05, 0.25]],
     ['neuro-deformable-tissue', 'neurosurgery', 'deformable-tissue-interaction', 'Deformable Tissue Interaction', 'Module 05 · Real-Time XPBD Soft-Body Retraction & SOFA Adapter', 'available', 'Advanced', 8, 'xpbd-deformable', 'In-browser XPBD soft-tissue solver with optional LGPL-2.1 SofaPython3 adapter.', 120, [0.25, 0.15, 0.20, 0.25, 0.15]],
+    ['trauma-foreign-body', 'emergency-trauma', 'foreign-body-extraction', 'Foreign Body Extraction', 'Module 06 · Constrained Trauma Corridor Retrieval Under Timer', 'available', 'Intermediate', 6, 'rigid-rapier', 'Constrained cylindrical trauma corridor extraction with strict pinch ownership.', 95, [0.25, 0.25, 0.15, 0.20, 0.15]],
+    ['basic-needle-manipulation', 'basic-skills', 'needle-manipulation', 'Needle Manipulation', 'Module 07 · Curved Suture Needle Wrist-Pronation Arc Drill', 'available', 'Intermediate', 7, 'surface-path', 'Curved needle pass kinematics with wrist-roll alignment scoring.', 110, [0.35, 0.15, 0.20, 0.15, 0.15]],
   ];
 
   for (const m of playableModules) {
