@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Cpu,
+  Download,
   Play,
   Plus,
   Save,
@@ -32,6 +34,7 @@ import {
 import {
   astraApi,
   type InstructorDashboardPayload,
+  type LeaderboardEntry,
   type StudentDashboardPayload,
 } from '../services/api';
 import { useAstraStore } from '../store/useAstraStore';
@@ -40,6 +43,7 @@ export function DashboardPage() {
   const { user, token, localSessions } = useAstraStore();
   const [studentData, setStudentData] = useState<StudentDashboardPayload | null>(null);
   const [instructorData, setInstructorData] = useState<InstructorDashboardPayload | null>(null);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
@@ -90,7 +94,28 @@ export function DashboardPage() {
 
   useEffect(() => {
     void fetchDashboard();
+    astraApi
+      .getLeaderboard()
+      .then((res) => setLeaderboard(res.entries))
+      .catch(() => {});
   }, [token, user?.id, user?.role]);
+
+  const handleExportCohortCsv = async () => {
+    if (!token) return;
+    try {
+      const csv = await astraApi.exportInstructorCsv(token);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `astra-cohort-report-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatusToast('Exported cohort telemetry report as CSV.');
+    } catch (err) {
+      setStatusToast(err instanceof Error ? err.message : 'Failed to export CSV');
+    }
+  };
 
   const handleAssignModule = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,12 +170,27 @@ export function DashboardPage() {
                 assessment criteria weights.
               </p>
             </div>
-            <Link
-              to="/library"
-              className="rounded-full border border-cyan-500/40 bg-cyan-500/10 px-5 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20"
-            >
-              Preview Simulator Modules
-            </Link>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => void handleExportCohortCsv()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20"
+              >
+                <Download className="h-3.5 w-3.5" /> Export Cohort CSV
+              </button>
+              <Link
+                to="/diagnostics"
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-200 hover:border-cyan-400/50"
+              >
+                <Cpu className="h-3.5 w-3.5 text-cyan-400" /> CV Filter Lab
+              </Link>
+              <Link
+                to="/library"
+                className="rounded-full border border-cyan-500/40 bg-cyan-500/10 px-5 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20"
+              >
+                Preview Simulator Modules
+              </Link>
+            </div>
           </div>
 
           {statusToast && (
@@ -445,6 +485,12 @@ export function DashboardPage() {
           </div>
 
           <div className="flex items-center gap-3">
+            <Link
+              to="/diagnostics"
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-200 hover:border-cyan-400/50"
+            >
+              <Cpu className="h-3.5 w-3.5 text-cyan-400" /> Filter Diagnostics
+            </Link>
             {!user && (
               <Link
                 to="/auth"
@@ -664,6 +710,42 @@ export function DashboardPage() {
             </div>
           </div>
         </div>
+
+        {/* Academic Cohort Leaderboard */}
+        {leaderboard.length > 0 && (
+          <div className="astra-glass mt-8 rounded-2xl p-6">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display flex items-center gap-2 text-lg font-semibold text-white">
+                <Trophy className="h-5 w-5 text-amber-400" /> Academic Training Leaderboard
+              </h2>
+              <span className="font-mono-tech text-[11px] text-slate-400">
+                Top Verified Personal Bests (MySQL)
+              </span>
+            </div>
+            <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {leaderboard.slice(0, 6).map((row) => (
+                <div
+                  key={row.userId}
+                  className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono-tech flex h-7 w-7 items-center justify-center rounded-full border border-cyan-500/30 bg-cyan-500/10 font-bold text-cyan-300">
+                      #{row.rank}
+                    </span>
+                    <div>
+                      <p className="font-semibold text-white">{row.fullName}</p>
+                      <p className="text-[10px] text-slate-400">{row.institution}</p>
+                    </div>
+                  </div>
+                  <div className="text-right font-mono-tech">
+                    <p className="font-bold text-emerald-300">{row.bestScore.toFixed(1)}%</p>
+                    <p className="text-[10px] text-slate-500">{row.attempts} runs</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
