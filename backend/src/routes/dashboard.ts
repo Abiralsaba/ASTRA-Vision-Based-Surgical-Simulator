@@ -293,3 +293,82 @@ dashboardRouter.put(
     }
   }
 );
+
+function csvCell(val: unknown): string {
+  const s = String(val ?? '');
+  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+/**
+ * GET /api/v1/dashboard/instructor/export.csv
+ * Exports cohort training telemetry as RFC-4180 CSV (RBAC instructor/admin only).
+ */
+dashboardRouter.get(
+  '/instructor/export.csv',
+  requireAuth,
+  requireRole('instructor', 'admin'),
+  async (_req, res, next) => {
+    try {
+      const [rows] = await dbPool.query<RowDataPacket[]>(
+        `SELECT ts.id AS session_id, u.full_name, u.email, ts.module_id, ts.mode,
+                ts.overall_score, ts.grade, ts.passed, pm.completion_time_ms,
+                pm.target_accuracy_pct, pm.hand_stability_pct, pm.dropped_objects,
+                pm.instrument_collisions, pm.unintended_contacts, ts.completed_at
+         FROM training_sessions ts
+         JOIN performance_metrics pm ON pm.session_id = ts.id
+         JOIN users u ON u.id = ts.user_id
+         ORDER BY ts.completed_at DESC
+         LIMIT 500`
+      );
+
+      const header = [
+        'session_id',
+        'student_name',
+        'student_email',
+        'module_id',
+        'mode',
+        'overall_score',
+        'grade',
+        'passed',
+        'completion_time_sec',
+        'target_accuracy_pct',
+        'hand_stability_pct',
+        'dropped_objects',
+        'collisions',
+        'unintended_contacts',
+        'completed_at',
+      ].join(',');
+
+      const lines = rows.map((r) =>
+        [
+          r.session_id,
+          r.full_name,
+          r.email,
+          r.module_id,
+          r.mode,
+          r.overall_score,
+          r.grade,
+          r.passed ? 'true' : 'false',
+          (Number(r.completion_time_ms) / 1000).toFixed(2),
+          r.target_accuracy_pct,
+          r.hand_stability_pct,
+          r.dropped_objects,
+          r.instrument_collisions,
+          r.unintended_contacts,
+          new Date(r.completed_at).toISOString(),
+        ]
+          .map(csvCell)
+          .join(',')
+      );
+
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="astra-cohort-report.csv"');
+      res.send([header, ...lines].join('\n'));
+    } catch (err) {
+      next(err);
+    }
+  }
+);

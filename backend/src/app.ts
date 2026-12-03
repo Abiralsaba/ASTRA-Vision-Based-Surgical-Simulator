@@ -7,6 +7,8 @@ import { authRouter } from './routes/auth';
 import { catalogRouter } from './routes/catalog';
 import { sessionsRouter } from './routes/sessions';
 import { dashboardRouter } from './routes/dashboard';
+import { leaderboardRouter } from './routes/leaderboard';
+import { profileRouter } from './routes/profile';
 
 export function createApp() {
   const app = express();
@@ -34,6 +36,8 @@ export function createApp() {
   app.use('/api/v1/catalog', catalogRouter);
   app.use('/api/v1/sessions', sessionsRouter);
   app.use('/api/v1/dashboard', dashboardRouter);
+  app.use('/api/v1/leaderboard', leaderboardRouter);
+  app.use('/api/v1/profile', profileRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Endpoint not found' });
