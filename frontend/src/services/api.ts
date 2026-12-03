@@ -1,3 +1,4 @@
+import type { CalibrationProfile } from '@astra/vision-engine';
 import type { AssessmentReport, AssessmentWeights, TrainingMode } from '@astra/simulation-engine';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
@@ -112,6 +113,18 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
   return res.json() as Promise<T>;
 }
 
+export interface LeaderboardEntry {
+  rank: number;
+  userId: number;
+  fullName: string;
+  institution: string;
+  moduleId?: string;
+  modulesPassed?: number;
+  bestScore: number;
+  averageScore?: number;
+  attempts: number;
+}
+
 export const astraApi = {
   health: () => request<{ status: string; database: string; timestamp: string }>('/health'),
 
@@ -180,4 +193,27 @@ export const astraApi = {
       },
       token
     ),
+
+  getLeaderboard: (moduleId?: string) =>
+    request<{ moduleId: string; entries: LeaderboardEntry[] }>(
+      moduleId ? `/leaderboard?moduleId=${encodeURIComponent(moduleId)}` : '/leaderboard'
+    ),
+
+  getCalibration: (token: string) =>
+    request<{ calibration: CalibrationProfile | null }>('/profile/calibration', {}, token),
+
+  saveCalibration: (profile: CalibrationProfile, token: string) =>
+    request<{ saved: boolean }>(
+      '/profile/calibration',
+      { method: 'PUT', body: JSON.stringify(profile) },
+      token
+    ),
+
+  exportInstructorCsv: async (token: string): Promise<string> => {
+    const res = await fetch(`${API_BASE}/dashboard/instructor/export.csv`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Unable to export cohort CSV report');
+    return res.text();
+  },
 };

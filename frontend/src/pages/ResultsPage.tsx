@@ -7,6 +7,7 @@ import {
   Award,
   CheckCircle2,
   Clock,
+  Download,
   Pause,
   Play,
   RotateCcw,
@@ -240,6 +241,50 @@ export function ResultsPage() {
 
   const mistakeEvents = report.events.filter((e) => e.severity === 'warning' || e.severity === 'error');
 
+  const downloadBlob = (content: string, filename: string, mime: string) => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportJson = () => {
+    downloadBlob(
+      JSON.stringify(report, null, 2),
+      `astra-session-${report.moduleId}-${Date.now()}.json`,
+      'application/json'
+    );
+  };
+
+  const handleExportCsv = () => {
+    const m = report.metrics;
+    const rows = [
+      ['metric', 'value'],
+      ['module_id', report.moduleId],
+      ['mode', report.mode],
+      ['overall_score', report.overallScore],
+      ['grade', report.grade],
+      ['passed', report.passed],
+      ['completion_time_sec', (m.completionTimeMs / 1000).toFixed(2)],
+      ['target_accuracy_pct', m.targetAccuracyPct],
+      ['hand_stability_pct', m.handStabilityPct],
+      ['movement_smoothness_pct', m.movementSmoothnessPct],
+      ['economy_of_motion_pct', m.economyOfMotionPct],
+      ['mean_path_deviation_mm', m.meanPathDeviationMm],
+      ['dropped_objects', m.droppedObjects],
+      ['instrument_collisions', m.instrumentCollisions],
+      ['unintended_contacts', m.unintendedContacts],
+    ];
+    downloadBlob(
+      rows.map((r) => r.join(',')).join('\n'),
+      `astra-metrics-${report.moduleId}.csv`,
+      'text/csv'
+    );
+  };
+
   return (
     <div className="min-h-screen bg-[#050811] pt-24 pb-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -369,6 +414,20 @@ export function ResultsPage() {
             >
               Return to Simulation Library
             </Link>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-950 px-4 py-2.5 text-xs font-medium text-slate-300 hover:border-cyan-400/50 hover:text-white"
+            >
+              <Download className="h-3.5 w-3.5 text-cyan-400" /> Export JSON
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-950 px-4 py-2.5 text-xs font-medium text-slate-300 hover:border-emerald-400/50 hover:text-white"
+            >
+              <Download className="h-3.5 w-3.5 text-emerald-400" /> Export CSV
+            </button>
           </div>
         </motion.div>
 

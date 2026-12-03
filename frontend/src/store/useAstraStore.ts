@@ -76,6 +76,15 @@ export const useAstraStore = create<AstraState>((set, get) => ({
     try {
       const { user } = await astraApi.me(token);
       set({ user, authLoading: false });
+      astraApi
+        .getCalibration(token)
+        .then((res) => {
+          if (res.calibration) {
+            localStorage.setItem(STORAGE_CAL, JSON.stringify(res.calibration));
+            set({ calibration: res.calibration, isCalibrated: true });
+          }
+        })
+        .catch(() => {});
     } catch {
       localStorage.removeItem(STORAGE_TOKEN);
       set({ token: null, user: null, authLoading: false });
@@ -95,6 +104,10 @@ export const useAstraStore = create<AstraState>((set, get) => ({
   setCalibration: (profile) => {
     localStorage.setItem(STORAGE_CAL, JSON.stringify(profile));
     set({ calibration: profile, isCalibrated: true });
+    const token = get().token;
+    if (token) {
+      void astraApi.saveCalibration(profile, token).catch(() => {});
+    }
   },
 
   setSelectedMode: (selectedMode) => set({ selectedMode }),
