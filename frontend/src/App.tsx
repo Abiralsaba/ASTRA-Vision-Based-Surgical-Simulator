@@ -11,6 +11,7 @@ import { SimulatorPage } from './pages/SimulatorPage';
 import { ResultsPage } from './pages/ResultsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { AuthPage } from './pages/AuthPage';
+import { DiagnosticsPage } from './pages/DiagnosticsPage';
 import { useAstraStore } from './store/useAstraStore';
 
 function AppShell() {
@@ -39,6 +40,7 @@ function AppShell() {
           <Route path="/simulate/:moduleId" element={<SimulatorPage />} />
           <Route path="/results/:sessionId" element={<ResultsPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/diagnostics" element={<DiagnosticsPage />} />
           <Route path="/auth" element={<AuthPage />} />
           <Route path="*" element={<LandingPage />} />
         </Routes>

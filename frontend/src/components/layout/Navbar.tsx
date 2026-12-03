@@ -17,6 +17,7 @@ const NAV_LINKS = [
   { label: 'Simulation Library', to: '/library' },
   { label: 'Anatomy Lab', to: '/briefing/cardio-anatomy-lab' },
   { label: 'Training', to: '/library/basic-skills' },
+  { label: 'CV Lab', to: '/diagnostics' },
   { label: 'Dashboard', to: '/dashboard' },
   { label: 'About', to: '/#about' },
 ];
