@@ -29,12 +29,16 @@ async function initializeLandmarker(
   modelPath: string,
   preferGpu = true
 ): Promise<'GPU' | 'CPU'> {
-  const vision = await FilesetResolver.forVisionTasks(wasmBasePath);
+  // MUST pass useModule=true inside ES Module Web Workers so MediaPipe loads
+  // vision_wasm_module_internal.js (which assigns globalThis.ModuleFactory).
+  const vision = await FilesetResolver.forVisionTasks(wasmBasePath, true);
   const delegates: Array<'GPU' | 'CPU'> = preferGpu ? ['GPU', 'CPU'] : ['CPU'];
 
   let lastErr: unknown = null;
   for (const delegate of delegates) {
     try {
+      const offscreen =
+        typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(640, 360) : undefined;
       landmarker = await HandLandmarker.createFromOptions(vision, {
         baseOptions: {
           modelAssetPath: modelPath,
@@ -42,9 +46,10 @@ async function initializeLandmarker(
         },
         runningMode: 'VIDEO',
         numHands: 2,
-        minHandDetectionConfidence: 0.55,
-        minHandPresenceConfidence: 0.55,
-        minTrackingConfidence: 0.55,
+        minHandDetectionConfidence: 0.5,
+        minHandPresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+        ...(offscreen ? { canvas: offscreen } : {}),
       });
       return delegate;
     } catch (err) {
@@ -59,7 +64,14 @@ self.onmessage = async (event: MessageEvent<WorkerInMessage>) => {
 
   if (msg.type === 'init') {
     try {
-      const delegate = await initializeLandmarker(msg.wasmBasePath, msg.modelPath, msg.preferGpu ?? true);
+      landmarker?.close();
+      landmarker = null;
+      lastVideoTimeMs = -1;
+      const delegate = await initializeLandmarker(
+        msg.wasmBasePath,
+        msg.modelPath,
+        msg.preferGpu ?? true
+      );
       self.postMessage({ type: 'ready', delegate });
     } catch (err) {
       self.postMessage({
@@ -93,9 +105,10 @@ self.onmessage = async (event: MessageEvent<WorkerInMessage>) => {
       const detections: RawHandDetection[] = [];
 
       const count = res.landmarks?.length ?? 0;
+      const handedList = res.handedness ?? res.handednesses;
       for (let i = 0; i < count; i++) {
         const lms = res.landmarks[i];
-        const handed = res.handednesses?.[i]?.[0];
+        const handed = handedList?.[i]?.[0];
         if (!lms || lms.length !== 21 || !handed) continue;
 
         const label = handed.categoryName === 'Left' ? 'Left' : 'Right';

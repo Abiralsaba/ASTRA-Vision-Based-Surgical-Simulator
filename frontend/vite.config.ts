@@ -14,7 +14,7 @@ function visionWorkerCspPlugin(): Plugin {
     if (reqUrl.includes('hand-tracker.worker') || reqUrl.startsWith('/mediapipe/')) {
       setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'"
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; connect-src 'self' blob: data:; worker-src 'self' blob:"
       );
     }
   };
