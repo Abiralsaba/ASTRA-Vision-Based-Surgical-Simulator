@@ -4,7 +4,6 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  Camera,
   CheckCircle2,
   Crosshair,
   Hand,
@@ -23,6 +22,7 @@ import {
 import { getModuleById } from '@astra/simulation-engine';
 import { useHandTracking } from '../hooks/useHandTracking';
 import { HandOverlayCanvas } from '../components/vision/HandOverlayCanvas';
+import { SurgicalBotSpinner } from '../components/vision/SurgicalBotSpinner';
 import { useAstraStore } from '../store/useAstraStore';
 
 const STEP_LABELS = [
@@ -267,11 +267,11 @@ export function CalibrationPage() {
                     {telemetry.cameraStatus === 'requesting' ||
                     telemetry.cameraStatus === 'loading_model' ? (
                       <>
-                        <Camera className="h-10 w-10 animate-pulse text-cyan-400" />
-                        <p className="font-display mt-3 text-base font-semibold text-white">
+                        <SurgicalBotSpinner size={136} />
+                        <p className="font-display mt-2 text-base font-semibold text-white">
                           {telemetry.cameraStatus === 'requesting'
                             ? 'Requesting Webcam Permission...'
-                            : 'Loading Self-Hosted MediaPipe WASM Model...'}
+                            : 'Preparing Local MediaPipe Vision Model...'}
                         </p>
                         <p className="mt-1 text-xs text-slate-400">
                           Running strictly inside an isolated local browser Web Worker.
