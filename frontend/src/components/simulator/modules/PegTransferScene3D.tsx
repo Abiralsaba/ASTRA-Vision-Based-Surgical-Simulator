@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
-import { Html } from '@react-three/drei';
+import { Html, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
+import type { Vec3 } from '@astra/vision-engine';
 import type { FulcrumPoseResult, PegTransferState, TrainingMode } from '@astra/simulation-engine';
 
 interface Props {
@@ -12,169 +13,172 @@ interface Props {
   mode: TrainingMode;
 }
 
-/**
- * Renders an articulated laparoscopic Maryland grasper shaft strictly anchored through
- * its fixed abdominal trocar pivot to the distal jaws.
- */
-function LaparoscopicGrasper3D({
-  pose,
-  frozen,
-  accent,
-}: {
+const shaftMaterial = { color: '#8d9b9e', metalness: .88, roughness: .25 };
+const jawMaterial = { color: '#d5dfdc', metalness: .82, roughness: .28 };
+const gripMaterial = { color: '#222b2c', metalness: .15, roughness: .54 };
+const up = new THREE.Vector3(0, 1, 0);
+
+function toVector3(point: Vec3) {
+  return new THREE.Vector3(point.x, point.y, point.z);
+}
+
+/** The tips follow the same world-space endpoints the kinematics computes for the two jaws. */
+function GrasperJaw({ end, side }: { end: THREE.Vector3; side: -1 | 1 }) {
+  const root = new THREE.Vector3(side * .0034, 0, 0);
+  const tip = end.clone().add(new THREE.Vector3(side * .002, 0, 0));
+  const delta = tip.sub(root);
+  const length = delta.length();
+
+  return (
+    <group position={root} quaternion={new THREE.Quaternion().setFromUnitVectors(up, delta.normalize())}>
+      <RoundedBox args={[.004, .028, .006]} radius={.0017} smoothness={2} scale={[1, length / .028, 1]} position={[0, length / 2, 0]}>
+        <meshStandardMaterial {...jawMaterial} />
+      </RoundedBox>
+      {[.37, .51, .65, .79].map(offset => (
+        <mesh key={offset} position={[-side * .0019, length * offset, 0]}>
+          <boxGeometry args={[.0008, .0013, .0048]} />
+          <meshStandardMaterial {...jawMaterial} color="#667779" />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+function LaparoscopicGrasper3D({ pose, frozen, accent }: {
   pose: FulcrumPoseResult;
   frozen: boolean;
   accent: string;
 }) {
-  const { midPoint, quaternion, shaftLength } = useMemo(() => {
-    const start = new THREE.Vector3(pose.handleEnd.x, pose.handleEnd.y, pose.handleEnd.z);
-    const end = new THREE.Vector3(pose.shaftTip.x, pose.shaftTip.y, pose.shaftTip.z);
-    const dir = new THREE.Vector3().subVectors(end, start);
-    const len = Math.max(dir.length(), 0.01);
-    const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
-    const quat = new THREE.Quaternion().setFromUnitVectors(
-      new THREE.Vector3(0, -1, 0),
-      dir.clone().normalize()
-    );
-    return { midPoint: mid, quaternion: quat, shaftLength: len };
-  }, [pose.handleEnd.x, pose.handleEnd.y, pose.handleEnd.z, pose.shaftTip.x, pose.shaftTip.y, pose.shaftTip.z]);
-
-  const jawQuaternion = useMemo(() => {
-    const tip = new THREE.Vector3(pose.shaftTip.x, pose.shaftTip.y, pose.shaftTip.z);
-    const contact = new THREE.Vector3(pose.graspContact.x, pose.graspContact.y, pose.graspContact.z);
-    const dir = new THREE.Vector3().subVectors(contact, tip).normalize();
-    return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
-  }, [pose.shaftTip.x, pose.shaftTip.y, pose.shaftTip.z, pose.graspContact.x, pose.graspContact.y, pose.graspContact.z]);
-
-  const jawSpread = 0.08 + pose.joints.jawOpen * 0.45;
+  const tip = toVector3(pose.shaftTip);
+  const shaftUp = toVector3(pose.shaftDirection).negate();
+  const lateral = new THREE.Vector3(Math.cos(pose.joints.yawRad), 0, -Math.sin(pose.joints.yawRad));
+  const shaftCross = lateral.clone().cross(shaftUp);
+  lateral.applyAxisAngle(shaftUp, pose.joints.rollRad);
+  shaftCross.applyAxisAngle(shaftUp, pose.joints.rollRad);
+  const rotation = new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(lateral, shaftUp, shaftCross)
+  );
+  const inverseRotation = rotation.clone().invert();
+  const toLocal = (point: Vec3) => toVector3(point).sub(tip).applyQuaternion(inverseRotation);
+  const length = tip.distanceTo(toVector3(pose.handleEnd));
+  const accentColor = frozen ? '#ef6663' : accent;
 
   return (
     <group>
-      {/* Fixed Abdominal Trocar Port Collar */}
-      <mesh position={[pose.trocarPivot.x, pose.trocarPivot.y, pose.trocarPivot.z]}>
-        <torusGeometry args={[0.022, 0.006, 12, 24]} />
-        <meshStandardMaterial
-          color={frozen ? '#EF4444' : accent}
-          emissive={frozen ? '#EF4444' : accent}
-          emissiveIntensity={0.45}
-          metalness={0.6}
-          roughness={0.3}
-        />
-      </mesh>
-
-      {/* Rigid Laparoscopic Instrument Shaft */}
-      <mesh position={midPoint} quaternion={quaternion} castShadow>
-        <cylinderGeometry args={[0.0045, 0.0055, shaftLength, 14]} />
-        <meshStandardMaterial color="#1e293b" metalness={0.82} roughness={0.22} />
-      </mesh>
-
-      {/* Distal Metallic Clevis & Articulated Maryland Jaws */}
-      <group position={[pose.shaftTip.x, pose.shaftTip.y, pose.shaftTip.z]} quaternion={jawQuaternion}>
-        <mesh>
-          <cylinderGeometry args={[0.0065, 0.0065, 0.014, 14]} />
-          <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.16} />
+      <group position={toVector3(pose.trocarPivot)}>
+        <mesh rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[.022, .019, .017, 24]} />
+          <meshStandardMaterial {...gripMaterial} />
         </mesh>
-        <mesh position={[-0.0035, -0.016, 0]} rotation={[0, 0, -jawSpread]}>
-          <boxGeometry args={[0.004, 0.028, 0.006]} />
-          <meshStandardMaterial color="#f8fafc" metalness={0.95} roughness={0.12} />
-        </mesh>
-        <mesh position={[0.0035, -0.016, 0]} rotation={[0, 0, jawSpread]}>
-          <boxGeometry args={[0.004, 0.028, 0.006]} />
-          <meshStandardMaterial color="#f8fafc" metalness={0.95} roughness={0.12} />
+        <mesh position={[0, 0, .009]}>
+          <torusGeometry args={[.015, .002, 10, 24]} />
+          <meshStandardMaterial {...shaftMaterial} color={accentColor} />
         </mesh>
       </group>
-
-      {/* Grasp Contact Target Micro-Sphere */}
-      <mesh position={[pose.graspContact.x, pose.graspContact.y, pose.graspContact.z]}>
-        <sphereGeometry args={[0.0045, 10, 10]} />
-        <meshBasicMaterial
-          color={frozen ? '#EF4444' : pose.joints.jawOpen <= 0.28 ? '#10B981' : accent}
-        />
+      <group position={tip} quaternion={rotation}>
+        <mesh position={[0, length / 2, 0]} scale={[1, length, 1]} castShadow>
+          <cylinderGeometry args={[.0047, .0042, 1, 20]} />
+          <meshStandardMaterial {...shaftMaterial} />
+        </mesh>
+        <mesh position={[0, length - .025, 0]}>
+          <cylinderGeometry args={[.007, .005, .036, 20]} />
+          <meshStandardMaterial {...gripMaterial} />
+        </mesh>
+        <mesh position={[0, length - .015, 0]}>
+          <cylinderGeometry args={[.0071, .0071, .004, 20]} />
+          <meshStandardMaterial color={accentColor} roughness={.45} />
+        </mesh>
+        {[-1, 1].map(side => (
+          <group key={side} position={[side * .013, length + .009, 0]}>
+            <mesh position={[-side * .006, -.008, 0]} rotation={[0, 0, side * -.5]}>
+              <capsuleGeometry args={[.003, .016, 4, 10]} />
+              <meshStandardMaterial {...gripMaterial} />
+            </mesh>
+            <mesh scale={[.68, 1, 1]}>
+              <torusGeometry args={[.013, .0031, 10, 24]} />
+              <meshStandardMaterial {...gripMaterial} />
+            </mesh>
+          </group>
+        ))}
+        <mesh position={[0, .004, 0]}>
+          <cylinderGeometry args={[.0057, .0058, .011, 16]} />
+          <meshStandardMaterial {...jawMaterial} />
+        </mesh>
+        <GrasperJaw end={toLocal(pose.leftJawTip)} side={-1} />
+        <GrasperJaw end={toLocal(pose.rightJawTip)} side={1} />
+      </group>
+      <mesh position={toVector3(pose.graspContact)}>
+        <sphereGeometry args={[.0032, 12, 12]} />
+        <meshBasicMaterial color={accentColor} toneMapped={false} />
       </mesh>
     </group>
   );
 }
 
-/**
- * Module 2: Laparoscopic Peg Transfer 3D Scene
- */
 export function PegTransferScene3D({
-  state,
-  leftPose,
-  rightPose,
-  leftFrozen,
-  rightFrozen,
-  mode,
+  state, leftPose, rightPose, leftFrozen, rightFrozen, mode,
 }: Props) {
+  const occupied = useMemo(() => new Set(state.rings.map(ring => ring.pegId)), [state.rings]);
+
   return (
     <group>
-      {/* FLS-Inspired Peg Transfer Trainer Baseboard */}
-      <mesh position={[0, 0, 0]} receiveShadow>
-        <boxGeometry args={[0.44, 0.022, 0.28]} />
-        <meshStandardMaterial color="#111b2e" metalness={0.35} roughness={0.5} />
+      <RoundedBox args={[.47, .03, .31]} radius={.012} smoothness={3} position={[0, -.015, 0]} receiveShadow>
+        <meshStandardMaterial color="#172321" roughness={.66} metalness={.12} />
+      </RoundedBox>
+      <RoundedBox args={[.42, .019, .267]} radius={.006} smoothness={3} position={[0, .0035, 0]} receiveShadow>
+        <meshStandardMaterial color="#51655f" roughness={.5} metalness={.16} />
+      </RoundedBox>
+      <mesh position={[0, .0135, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[.0018, .239]} />
+        <meshBasicMaterial color="#acbab4" />
       </mesh>
 
-      {/* Center Handoff Divider Line */}
-      <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[0.006, 0.25]} />
-        <meshBasicMaterial color="#00E5FF" transparent opacity={0.45} />
-      </mesh>
-
-      {/* Mid-Air Handoff Zone Guide (Guided / Practice) */}
       {mode !== 'examination' && (
-        <mesh position={[0, 0.085, 0]}>
-          <ringGeometry args={[0.032, 0.036, 32]} />
-          <meshBasicMaterial color="#10B981" transparent opacity={0.35} side={THREE.DoubleSide} />
+        <mesh position={[0, .085, 0]}>
+          <ringGeometry args={[.032, .034, 32]} />
+          <meshBasicMaterial color="#a4e48b" transparent opacity={.5} side={THREE.DoubleSide} />
         </mesh>
       )}
 
-      {/* 6 Source Pegs (Left) + 6 Target Pegs (Right) */}
-      {state.pegs.map((peg) => (
+      {state.pegs.map(peg => (
         <group key={peg.id} position={[peg.position.x, peg.position.y, peg.position.z]}>
-          <mesh position={[0, 0.024, 0]} castShadow>
-            <cylinderGeometry args={[0.0042, 0.0052, 0.048, 16]} />
-            <meshStandardMaterial
-              color={peg.side === 'target' ? '#10B981' : '#94a3b8'}
-              metalness={0.85}
-              roughness={0.22}
-            />
+          <mesh position={[0, .023, 0]} castShadow>
+            <capsuleGeometry args={[.0043, .038, 5, 14]} />
+            <meshStandardMaterial {...shaftMaterial} />
           </mesh>
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, 0]}>
-            <ringGeometry args={[0.012, 0.017, 20]} />
-            <meshBasicMaterial
-              color={peg.side === 'target' ? '#10B981' : '#38BDF8'}
-              transparent
-              opacity={0.55}
-            />
+          <mesh position={[0, .0005, 0]}>
+            <cylinderGeometry args={[.011, .012, .0035, 22]} />
+            <meshStandardMaterial {...jawMaterial} color={peg.side === 'target'
+              ? (occupied.has(peg.id) ? '#79ba78' : '#b9d0a3')
+              : '#839aab'} />
           </mesh>
         </group>
       ))}
 
-      {/* 6 Color-Coded Transfer Rings */}
       {state.rings.map((ring) => (
         <group key={ring.id} position={[ring.position.x, ring.position.y, ring.position.z]}>
           <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
-            <torusGeometry args={[0.016, 0.0055, 14, 28]} />
-            <meshStandardMaterial
-              color={ring.transferred ? '#10B981' : ring.color}
-              emissive={ring.pendingReceiver ? '#F59E0B' : ring.owner ? ring.color : '#000000'}
-              emissiveIntensity={ring.pendingReceiver ? 1.1 : ring.owner ? 0.55 : 0}
-              roughness={0.25}
-              metalness={0.2}
+            <torusGeometry args={[.016, .0055, 14, 32]} />
+            <meshPhysicalMaterial
+              color={ring.transferred ? '#83c97b' : ring.color}
+              emissive={ring.pendingReceiver ? '#f59e0b' : ring.owner ? ring.color : '#000000'}
+              emissiveIntensity={ring.pendingReceiver ? .65 : ring.owner ? .25 : 0}
+              roughness={.4}
+              clearcoat={.25}
             />
           </mesh>
           {ring.pendingReceiver && (
-            <Html position={[0, 0.032, 0]} center distanceFactor={1.1} style={{ pointerEvents: 'none' }}>
+            <Html position={[0, .032, 0]} center distanceFactor={1.1} style={{ pointerEvents: 'none' }}>
               <div className="whitespace-nowrap rounded bg-amber-400 px-1.5 py-0.5 font-mono-tech text-[9px] font-bold text-slate-950">
-                HANDOFF ARMED
+                Handoff ready
               </div>
             </Html>
           )}
         </group>
       ))}
 
-      {/* Left & Right Articulated Laparoscopic Graspers */}
-      <LaparoscopicGrasper3D pose={leftPose} frozen={leftFrozen} accent="#00E5FF" />
-      <LaparoscopicGrasper3D pose={rightPose} frozen={rightFrozen} accent="#14B8A6" />
+      <LaparoscopicGrasper3D pose={leftPose} frozen={leftFrozen} accent="#9ee7ef" />
+      <LaparoscopicGrasper3D pose={rightPose} frozen={rightFrozen} accent="#aee297" />
     </group>
   );
 }

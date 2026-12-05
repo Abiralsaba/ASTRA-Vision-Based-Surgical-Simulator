@@ -7,7 +7,7 @@ export interface AnatomicalStructure {
   id: string;
   organ: OrganAssemblyId;
   name: string;
-  category: 'vessel' | 'chamber' | 'lobe' | 'duct' | 'cortex';
+  category: 'vessel' | 'chamber' | 'lobe' | 'duct' | 'cortex' | 'ligament';
   position: Vec3;
   color: string;
   clinicalSummary: string;
@@ -129,7 +129,7 @@ export const ANATOMICAL_ATLAS: Record<OrganAssemblyId, AnatomicalStructure[]> = 
       organ: 'liver',
       name: 'Right Hepatic Lobe',
       category: 'lobe',
-      position: { x: -0.14, y: 0.06, z: 0.04 },
+      position: { x: -0.155, y: 0.049, z: 0.09 },
       color: '#F43F5E',
       clinicalSummary: 'Largest functional division of the liver (Couinaud segments V–VIII).',
       surgicalNote: 'Cantlie line marks the avascular plane separating right and left hemilivers.',
@@ -139,30 +139,30 @@ export const ANATOMICAL_ATLAS: Record<OrganAssemblyId, AnatomicalStructure[]> = 
       organ: 'liver',
       name: 'Left Hepatic Lobe',
       category: 'lobe',
-      position: { x: 0.15, y: 0.04, z: 0.05 },
+      position: { x: 0.146, y: 0.024, z: 0.105 },
       color: '#FB7185',
       clinicalSummary: 'Smaller medial/lateral segments (II–IV) separated by the falciform ligament.',
       surgicalNote: 'Frequently retracted upward to expose the gastroesophageal junction.',
     },
     {
-      id: 'liver-gallbladder',
+      id: 'liver-falciform',
       organ: 'liver',
-      name: 'Gallbladder & Cystic Duct',
-      category: 'duct',
-      position: { x: -0.05, y: -0.12, z: 0.1 },
-      color: '#10B981',
-      clinicalSummary: 'Stores and concentrates bile on the inferior visceral surface of the liver.',
-      surgicalNote: 'Critical View of Safety within Calot triangle prevents common bile duct injury.',
+      name: 'Falciform Ligament',
+      category: 'ligament',
+      position: { x: 0.029, y: 0.027, z: 0.133 },
+      color: '#FBBF91',
+      clinicalSummary: 'A fold of peritoneum that attaches the liver to the anterior abdominal wall and diaphragm.',
+      surgicalNote: 'A surface landmark between the anatomical right and left lobes.',
     },
     {
       id: 'liver-portal',
       organ: 'liver',
-      name: 'Portal Vein Triad',
+      name: 'Porta Hepatis',
       category: 'vessel',
-      position: { x: 0.02, y: -0.08, z: -0.06 },
+      position: { x: -0.067, y: -0.102, z: 0.022 },
       color: '#38BDF8',
-      clinicalSummary: 'Supplies ~75% of hepatic blood flow alongside hepatic artery and common bile duct.',
-      surgicalNote: 'Pringle maneuver temporarily compresses the hepatoduodenal ligament here.',
+      clinicalSummary: 'The hilum on the visceral surface. The portal vein, hepatic artery, and bile ducts pass through it.',
+      surgicalNote: 'Rotate the liver to inspect this region from below.',
     },
   ],
   kidney: [

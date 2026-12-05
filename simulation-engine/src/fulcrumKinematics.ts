@@ -80,13 +80,8 @@ export function getTrocarPivot(side: Handedness): Vec3 {
 }
 
 export function createNeutralFulcrumJoints(side: Handedness): FulcrumJointState {
-  return {
-    yawRad: side === 'left' ? (-20 * Math.PI) / 180 : (20 * Math.PI) / 180,
-    pitchRad: (-22 * Math.PI) / 180,
-    insertionM: 0.28,
-    rollRad: 0,
-    jawOpen: 0.85,
-  };
+  const pivot = getTrocarPivot(side);
+  return solveFulcrumIK(side, { x: pivot.x, y: 0.07, z: 0.04 }, 0, 0.85);
 }
 
 /**

@@ -1,4 +1,4 @@
-ASTRA landing page heart
+ASTRA anatomical model credits
 
 Adapted from two HuBMAP Human Reference Atlas models by Kristen Browne and Heidi Schlehlein (2024).
 3D Reference Organ for Heart, Female v1.3
@@ -14,3 +14,11 @@ and adds glass materials and an illustrative heartbeat animation.
 
 Studio reflections use the Lebombo panorama by Greg Zaal, Poly Haven (CC0).
 https://polyhaven.com/a/lebombo
+
+The Anatomy Lab liver is adapted from the HuBMAP Human Reference Atlas
+3D Reference Organ for Liver, Female v1.2 by Kristen Browne and Heidi Schlehlein.
+https://doi.org/10.48539/HBM599.GZLD.639
+Licensed under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+ASTRA selects and simplifies surface and landmark meshes, centers and scales
+the model, and applies educational colors and landmark pins.

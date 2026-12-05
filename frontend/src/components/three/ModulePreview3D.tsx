@@ -2,9 +2,19 @@ import { useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import type * as THREE from 'three';
-import type { OperationModuleSpec } from '@astra/simulation-engine';
+import {
+  computeFulcrumPose,
+  LaparoscopicPegTransferEngine,
+  solveFulcrumIK,
+  type OperationModuleSpec,
+} from '@astra/simulation-engine';
+import { PegTransferScene3D } from '../simulator/modules/PegTransferScene3D';
 import { AnatomicalHeart3D } from './AnatomicalHeart3D';
 import { LocalStudioEnvironment } from './LocalStudioEnvironment';
+
+const pegPreview = new LaparoscopicPegTransferEngine().getState();
+const leftPreviewPose = computeFulcrumPose('left', solveFulcrumIK('left', { x: -.11, y: .068, z: .02 }, 0, .42));
+const rightPreviewPose = computeFulcrumPose('right', solveFulcrumIK('right', { x: .105, y: .082, z: .025 }, 0, .7));
 
 function PreviewMesh({ kind }: { kind: OperationModuleSpec['previewAnatomy'] }) {
   const ref = useRef<THREE.Group>(null);
@@ -24,25 +34,9 @@ function PreviewMesh({ kind }: { kind: OperationModuleSpec['previewAnatomy'] }) 
 
   if (kind === 'pegboard') {
     return (
-      <group ref={ref} rotation={[0.35, 0, 0]}>
-        <mesh position={[0, -0.15, 0]}>
-          <boxGeometry args={[1.6, 0.1, 1.05]} />
-          <meshStandardMaterial color="#1e293b" metalness={0.4} roughness={0.5} />
-        </mesh>
-        {[-0.5, -0.22, 0.22, 0.5].map((x, i) => (
-          <group key={i} position={[x, 0.05, (i % 2 === 0 ? -0.22 : 0.22)]}>
-            <mesh>
-              <cylinderGeometry args={[0.025, 0.03, 0.34, 16]} />
-              <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.2} />
-            </mesh>
-            {x < 0 && (
-              <mesh position={[0, -0.05, 0]} rotation={[Math.PI / 2, 0, 0]}>
-                <torusGeometry args={[0.095, 0.028, 14, 28]} />
-                <meshStandardMaterial color={i === 0 ? '#00E5FF' : '#10B981'} roughness={0.25} />
-              </mesh>
-            )}
-          </group>
-        ))}
+      <group ref={ref} position={[0, -.33, -.21]} scale={2.65}>
+        <PegTransferScene3D state={pegPreview} leftPose={leftPreviewPose} rightPose={rightPreviewPose}
+          leftFrozen={false} rightFrozen={false} mode="examination" />
       </group>
     );
   }

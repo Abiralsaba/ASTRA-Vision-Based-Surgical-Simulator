@@ -1,6 +1,6 @@
-import { useRef } from 'react';
+import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Html, Line } from '@react-three/drei';
+import { Line, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import type { HandInteractionSnapshot } from '@astra/vision-engine';
 import type { AnatomyLabState, OrganAssemblyId, TrainingMode } from '@astra/simulation-engine';
@@ -13,6 +13,80 @@ interface Props {
   mode: TrainingMode;
   onSelectStructure: (id: string) => void;
   onHoverStructure: (id: string | null) => void;
+}
+
+// Render labels in the scene so they follow the mesh without independent DOM roots.
+function LandmarkLabel({ text, accent, height, offset = .029 }: {
+  text: string;
+  accent: string;
+  height: number;
+  offset?: number;
+}) {
+  const label = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+
+    const font = '24px ui-monospace, monospace';
+    context.font = font;
+    canvas.width = Math.ceil(context.measureText(text).width) + 26;
+    canvas.height = 42;
+    context.font = font;
+    context.fillStyle = '#0b1624';
+    context.strokeStyle = accent;
+    context.lineWidth = 2;
+    context.beginPath();
+    context.roundRect(1, 1, canvas.width - 2, canvas.height - 2, 7);
+    context.fill();
+    context.stroke();
+    context.fillStyle = accent;
+    context.textBaseline = 'middle';
+    context.fillText(text, 13, canvas.height / 2 + 1);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return { texture, aspect: canvas.width / canvas.height };
+  }, [text, accent]);
+
+  useEffect(() => () => label?.texture.dispose(), [label]);
+  if (!label) return null;
+
+  return (
+    <sprite position={[0, offset, 0]} scale={[height * label.aspect, height, 1]} renderOrder={4}>
+      <spriteMaterial map={label.texture} transparent depthTest={false} depthWrite={false} toneMapped={false} />
+    </sprite>
+  );
+}
+
+class LiverModelBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed
+      ? <LandmarkLabel text="Could not load liver model" accent="#f8d8d8" height={.028} />
+      : this.props.children;
+  }
+}
+
+function LiverReference() {
+  const { scene } = useGLTF('/models/liver-reference.glb', false, true);
+
+  return scene.children.map((node) => {
+    if (!(node instanceof THREE.Mesh)) return null;
+    const color = node.name === 'falciform_ligament' ? '#c99c79'
+      : node.name === 'porta_hepatis' ? '#783641'
+      : '#9c4940';
+
+    return (
+      <mesh key={node.name} geometry={node.geometry} castShadow receiveShadow>
+        <meshPhysicalMaterial color={color} roughness={0.38} clearcoat={0.32} />
+      </mesh>
+    );
+  });
 }
 
 function OrganGeometry({ organ }: { organ: OrganAssemblyId }) {
@@ -45,21 +119,11 @@ function OrganGeometry({ organ }: { organ: OrganAssemblyId }) {
 
   if (organ === 'liver') {
     return (
-      <group>
-        <mesh position={[-0.09, 0.03, 0]} rotation={[0, 0, -0.18]} scale={[1.28, 0.92, 0.82]}>
-          <sphereGeometry args={[0.16, 32, 24]} />
-          <meshPhysicalMaterial color="#9f3a38" roughness={0.24} clearcoat={0.75} />
-        </mesh>
-        <mesh position={[0.11, 0.04, 0.02]} rotation={[0, 0, 0.25]} scale={[1.1, 0.62, 0.65]}>
-          <sphereGeometry args={[0.12, 28, 20]} />
-          <meshPhysicalMaterial color="#b34a45" roughness={0.26} clearcoat={0.7} />
-        </mesh>
-        {/* Gallbladder */}
-        <mesh position={[-0.05, -0.11, 0.09]} rotation={[0.4, 0, 0.2]} scale={[0.68, 1.25, 0.68]}>
-          <sphereGeometry args={[0.048, 20, 16]} />
-          <meshStandardMaterial color="#10b981" roughness={0.25} />
-        </mesh>
-      </group>
+      <LiverModelBoundary>
+        <Suspense fallback={null}>
+          <LiverReference />
+        </Suspense>
+      </LiverModelBoundary>
     );
   }
 
@@ -201,7 +265,10 @@ export function AnatomyLabScene3D({
                 onPointerOver={() => onHoverStructure(s.id)}
                 onPointerOut={() => onHoverStructure(null)}
               >
-                <sphereGeometry args={[hovered || selected ? 0.022 : 0.015, 18, 18]} />
+                <sphereGeometry args={[
+                  (hovered || selected ? 0.022 : 0.015) * (s.organ === 'liver' ? 0.75 : 1),
+                  18, 18,
+                ]} />
                 <meshStandardMaterial
                   color={identified ? '#10B981' : hovered ? '#F59E0B' : s.color}
                   emissive={identified ? '#10B981' : hovered ? '#F59E0B' : s.color}
@@ -209,20 +276,12 @@ export function AnatomyLabScene3D({
                 />
               </mesh>
               {showLabel && (
-                <Html position={[0, 0.036, 0]} center distanceFactor={1.2} style={{ pointerEvents: 'none' }}>
-                  <div
-                    className={`whitespace-nowrap rounded-md border px-2 py-0.5 font-mono-tech text-[9px] ${
-                      identified
-                        ? 'border-emerald-400/60 bg-emerald-950/90 text-emerald-200'
-                        : selected || hovered
-                          ? 'border-cyan-400 bg-slate-950/95 text-cyan-200'
-                          : 'border-slate-700 bg-slate-950/80 text-slate-300'
-                    }`}
-                  >
-                    {identified ? '✓ ' : ''}
-                    {s.name}
-                  </div>
-                </Html>
+                <LandmarkLabel
+                  text={identified ? '✓ ' + s.name : s.name}
+                  accent={identified ? '#9ee3b4' : selected || hovered ? '#8ae5fb' : '#c8d5de'}
+                  height={s.organ === 'liver' ? .02 : .026}
+                  offset={s.id === 'liver-falciform' ? .05 : undefined}
+                />
               )}
             </group>
           );

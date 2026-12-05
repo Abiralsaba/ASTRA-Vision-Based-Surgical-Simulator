@@ -9,6 +9,7 @@ import {
   SessionAssessmentRecorder,
   SoftTissueXPBDMesh,
   computeFulcrumPose,
+  createNeutralFulcrumJoints,
   solveFulcrumIK,
   verifyTrocarPivotError,
 } from '@astra/simulation-engine';
@@ -110,6 +111,11 @@ describe('ASTRA Simulation Engine — Physics, Modules M1–M5 & Deterministic S
     const ring1 = initial.rings[0];
     const targetPeg1 = initial.pegs.find((p) => p.side === 'target')!;
     const handoffPt = { x: 0.0, y: 0.095, z: 0.0 };
+    for (const side of ['left', 'right'] as const) {
+      const neutral = computeFulcrumPose(side, createNeutralFulcrumJoints(side));
+      expect(Math.min(neutral.leftJawTip.y, neutral.rightJawTip.y)).toBeGreaterThan(ring1.position.y);
+      expect(verifyTrocarPivotError(neutral)).toBeLessThan(1e-6);
+    }
 
     const poseAt = (side: 'left' | 'right', pos: { x: number; y: number; z: number }, jawOpen: number) =>
       computeFulcrumPose(side, solveFulcrumIK(side, pos, 0, jawOpen));

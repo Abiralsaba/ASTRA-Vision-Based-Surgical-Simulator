@@ -15,6 +15,7 @@ ASTRA is an independent original codebase with a fresh Git commit history. All r
 | **Recharts**, **Lucide React**, **Zustand** | `^3.11.3` / `^1.86.0` / `^5.1.0` | **MIT / ISC** | Assessment charts, icons, and client state management. |
 | **Express**, **mysql2**, **Zod**, **bcryptjs**, **jsonwebtoken**, **Helmet**, **CORS** | Current pinned versions in `backend/package.json` | **MIT** | Backend REST API, database driver, validation, and authentication. |
 | **HuBMAP Human Reference Atlas — Heart & Blood Vasculature (Female v1.3)** | Kristen Browne & Heidi Schlehlein (2024), `doi:10.48539/HBM449.SHRV.225` & `doi:10.48539/HBM322.KKFC.394` | **CC-BY-4.0** | Adapted into `frontend/public/models/cardiac-hero.glb` (segmented `chambers`, `vessels`, `coronaries` meshes) with glass & clinical wet-myocardial shaders and cardiac cycle animation across Landing Hero, Cardiac Anatomy Lab, Coronary Mapping, and Off-Pump CABG. |
+| **HuBMAP Human Reference Atlas — Liver, Female v1.2** | Kristen Browne and Heidi Schlehlein (2024), [source and license](https://doi.org/10.48539/HBM599.GZLD.639) | **CC BY 4.0** | Selected surfaces and landmarks were centered, scaled, simplified, compressed, and recolored for the Anatomy Lab. |
 | **Poly Haven — Lebombo Studio Panorama** | Greg Zaal (`https://polyhaven.com/a/lebombo`) | **CC0 (Public Domain)** | Self-hosted equirectangular studio reflection environment (`frontend/public/images/heart-studio.webp`). |
 
 ## 2. Reference Repository Audit & Exclusion Record
