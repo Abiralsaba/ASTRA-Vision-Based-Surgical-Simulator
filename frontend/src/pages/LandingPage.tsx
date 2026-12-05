@@ -20,6 +20,7 @@ import { AnatomyShowcase3D } from '../components/landing/AnatomyShowcase3D';
 import { GestureVisualizer } from '../components/landing/GestureVisualizer';
 import { CosmicStarfieldCanvas } from '../components/landing/CosmicStarfieldCanvas';
 import { KineticTelemetryStrip } from '../components/landing/KineticMarqueeBand';
+import { SmoothScrollProvider } from '../components/landing/SmoothScrollProvider';
 import '../components/landing/academy.css';
 
 const disciplines = [
@@ -65,14 +66,16 @@ const FLAGSHIP_IDS = [
   { id: 'neuro-deformable-tissue', tag: 'Real-Time XPBD + SOFA FEM Adapter', accent: '#c084fc' },
 ];
 
+const LUXURY_EASE = [0.16, 1, 0.3, 1] as const;
+
 const fadeUp = {
-  hidden: { opacity: 0, y: 26 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.65, ease: [0.22, 1, 0.36, 1] as const } },
+  hidden: { opacity: 0, y: 28 },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.85, ease: LUXURY_EASE } },
 };
 
 const staggerContainer = {
   hidden: {},
-  visible: { transition: { staggerChildren: 0.09 } },
+  visible: { transition: { staggerChildren: 0.075 } },
 };
 
 const TELEMETRY_MARQUEE_A = [
@@ -97,7 +100,7 @@ const TELEMETRY_MARQUEE_B = [
 
 export function LandingPage() {
   const { scrollYProgress } = useScroll();
-  const smoothProgress = useSpring(scrollYProgress, { stiffness: 140, damping: 24, restDelta: 0.001 });
+  const smoothProgress = useSpring(scrollYProgress, { stiffness: 95, damping: 24, mass: 0.35, restDelta: 0.0005 });
 
   const flagshipModules = FLAGSHIP_IDS.map((item) => ({
     ...item,
@@ -106,6 +109,9 @@ export function LandingPage() {
 
   return (
     <>
+      {/* Bugatti-style inertial silky smooth scroll (auto-disabled for reduced motion) */}
+      <SmoothScrollProvider />
+
       {/* Razor-thin animated scroll progress beam */}
       <motion.div className="scroll-progress-beam" style={{ scaleX: smoothProgress }} aria-hidden="true" />
 
@@ -124,8 +130,8 @@ export function LandingPage() {
                 className="metric-pill"
                 initial={{ opacity: 0, y: 16 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.4 }}
-                transition={{ duration: 0.5, delay: idx * 0.07 }}
+                viewport={{ once: true, amount: 'some' }}
+                transition={{ duration: 0.72, delay: idx * 0.06, ease: LUXURY_EASE }}
               >
                 <Icon size={18} aria-hidden="true" />
                 <div>
@@ -147,7 +153,7 @@ export function LandingPage() {
               className="section-heading"
               initial="hidden"
               whileInView="visible"
-              viewport={{ once: true, amount: 0.25 }}
+              viewport={{ once: true, amount: 'some' }}
               variants={fadeUp}
             >
               <div>
@@ -163,7 +169,7 @@ export function LandingPage() {
               className="discipline-list"
               initial="hidden"
               whileInView="visible"
-              viewport={{ once: true, amount: 0.2 }}
+              viewport={{ once: true, amount: 'some' }}
               variants={staggerContainer}
             >
               {disciplines.map(({ name, badge, icon: Icon, description, href }) => (
@@ -195,10 +201,10 @@ export function LandingPage() {
         <section id="anatomy" className="anatomy-feature">
           <div className="academy-wrap anatomy-layout">
             <motion.div
-              initial={{ opacity: 0, scale: 0.96 }}
+              initial={{ opacity: 0, scale: 0.97 }}
               whileInView={{ opacity: 1, scale: 1 }}
-              viewport={{ once: true, amount: 0.25 }}
-              transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
+              viewport={{ once: true, amount: 'some' }}
+              transition={{ duration: 0.9, ease: LUXURY_EASE }}
             >
               <AnatomyShowcase3D />
             </motion.div>
@@ -207,7 +213,7 @@ export function LandingPage() {
               className="anatomy-copy"
               initial="hidden"
               whileInView="visible"
-              viewport={{ once: true, amount: 0.3 }}
+              viewport={{ once: true, amount: 'some' }}
               variants={fadeUp}
             >
               <p className="section-label">ASTRA Anatomy · Interactive 3D</p>
@@ -236,7 +242,7 @@ export function LandingPage() {
             className="section-heading"
             initial="hidden"
             whileInView="visible"
-            viewport={{ once: true, amount: 0.25 }}
+            viewport={{ once: true, amount: 'some' }}
             variants={fadeUp}
           >
             <div>
@@ -251,8 +257,8 @@ export function LandingPage() {
           <motion.div
             initial={{ opacity: 0, y: 24 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.2 }}
-            transition={{ duration: 0.7 }}
+            viewport={{ once: true, amount: 'some' }}
+            transition={{ duration: 0.85, ease: LUXURY_EASE }}
           >
             <GestureVisualizer />
           </motion.div>
@@ -261,7 +267,7 @@ export function LandingPage() {
             className="practice-steps"
             initial="hidden"
             whileInView="visible"
-            viewport={{ once: true, amount: 0.25 }}
+            viewport={{ once: true, amount: 'some' }}
             variants={staggerContainer}
           >
             {[
@@ -306,7 +312,7 @@ export function LandingPage() {
               className="section-heading"
               initial="hidden"
               whileInView="visible"
-              viewport={{ once: true, amount: 0.25 }}
+              viewport={{ once: true, amount: 'some' }}
               variants={fadeUp}
             >
               <div>
@@ -322,7 +328,7 @@ export function LandingPage() {
               className="flagship-grid"
               initial="hidden"
               whileInView="visible"
-              viewport={{ once: true, amount: 0.15 }}
+              viewport={{ once: true, amount: 'some' }}
               variants={staggerContainer}
             >
               {flagshipModules.map(({ mod, tag, accent }) => {
@@ -371,8 +377,8 @@ export function LandingPage() {
               className="library-photo-banner"
               initial={{ opacity: 0, y: 24 }}
               whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.25 }}
-              transition={{ duration: 0.7 }}
+              viewport={{ once: true, amount: 'some' }}
+              transition={{ duration: 0.85, ease: LUXURY_EASE }}
             >
               <div>
                 <p className="section-label">Simulation library · 9 Specialties</p>
@@ -394,7 +400,7 @@ export function LandingPage() {
               className="home-specialties"
               initial="hidden"
               whileInView="visible"
-              viewport={{ once: true, amount: 0.15 }}
+              viewport={{ once: true, amount: 'some' }}
               variants={staggerContainer}
             >
               {SURGICAL_SPECIALTIES.map((spec) => {

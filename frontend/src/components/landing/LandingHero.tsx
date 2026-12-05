@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { motion, useScroll, useTransform } from 'framer-motion';
 import { Activity, ArrowUpRight, ChartNoAxesColumn, Sparkles } from 'lucide-react';
 import { useAstraStore } from '../../store/useAstraStore';
 import { HeroHeartScene } from '../three/HeroHeartScene';
@@ -8,6 +8,7 @@ import './landing-hero.css';
 
 const heartImage = '/images/glass-heart.webp';
 const BASE_BARS = [34, 57, 79, 39, 63, 92, 45, 74, 53, 86, 37, 58, 76, 43, 66];
+const LUXURY_EASE = [0.16, 1, 0.3, 1] as const;
 
 /**
  * Live 60 FPS Lead II ECG phosphor oscilloscope rendered inside the Hero Heart Rate HUD card.
@@ -22,6 +23,7 @@ function HeroLiveEcgTrace({ bpm = 78 }: { bpm?: number }) {
     if (!ctx) return;
 
     let raf = 0;
+    let visible = true;
     const w = canvas.width;
     const h = canvas.height;
     const midY = h * 0.58;
@@ -36,6 +38,7 @@ function HeroLiveEcgTrace({ bpm = 78 }: { bpm?: number }) {
     };
 
     const draw = (now: number) => {
+      if (!visible) return;
       raf = requestAnimationFrame(draw);
       ctx.clearRect(0, 0, w, h);
 
@@ -69,8 +72,27 @@ function HeroLiveEcgTrace({ bpm = 78 }: { bpm?: number }) {
       ctx.shadowBlur = 0;
     };
 
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const next = Boolean(entries[0]?.isIntersecting);
+        if (next && !visible) {
+          visible = true;
+          raf = requestAnimationFrame(draw);
+        } else if (!next && visible) {
+          visible = false;
+          cancelAnimationFrame(raf);
+        }
+      },
+      { threshold: 0.01 }
+    );
+    obs.observe(canvas);
+
     raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      visible = false;
+      obs.disconnect();
+      cancelAnimationFrame(raf);
+    };
   }, [bpm]);
 
   return <canvas ref={canvasRef} width={140} height={38} className="cardiac-ecg-canvas" aria-hidden="true" />;
@@ -78,7 +100,28 @@ function HeroLiveEcgTrace({ bpm = 78 }: { bpm?: number }) {
 
 export function LandingHero() {
   const user = useAstraStore((state) => state.user);
+  const stageRef = useRef<HTMLElement | null>(null);
   const [liveBpm, setLiveBpm] = useState(78);
+  const [revealed, setRevealed] = useState(() => Boolean(typeof window !== 'undefined' && window.__astraRevealed));
+
+  // Subtle Bugatti-grade depth parallax as you glide down from the Hero
+  const { scrollYProgress } = useScroll({
+    target: stageRef,
+    offset: ['start start', 'end start'],
+  });
+  const titleY = useTransform(scrollYProgress, [0, 1], ['0%', '14%']);
+  const titleOpacity = useTransform(scrollYProgress, [0, 0.85], [1, 0.25]);
+
+  useEffect(() => {
+    if (revealed) return;
+    const onReveal = () => setRevealed(true);
+    window.addEventListener('astra:revealed', onReveal, { once: true });
+    // Fallback if mounted after startup already completed
+    if (window.__astraRevealed || !document.getElementById('astra-startup')) {
+      setRevealed(true);
+    }
+    return () => window.removeEventListener('astra:revealed', onReveal);
+  }, [revealed]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -87,13 +130,25 @@ export function LandingHero() {
     return () => window.clearInterval(id);
   }, []);
 
+  const revealState = revealed ? 'visible' : 'hidden';
+
   return (
-    <section className="cardiac-stage" aria-labelledby="cardiac-title">
-      <div className="cardiac-hero">
+    <section ref={stageRef} className="cardiac-stage" aria-labelledby="cardiac-title">
+      <motion.div
+        className="cardiac-hero"
+        initial={{ scale: 1.032 }}
+        animate={{ scale: revealed ? 1 : 1.032 }}
+        transition={{ duration: 1.25, ease: LUXURY_EASE }}
+      >
         <div className="cardiac-ambient-orb cardiac-orb-a" aria-hidden="true" />
         <div className="cardiac-ambient-orb cardiac-orb-b" aria-hidden="true" />
 
-        <header className="cardiac-header">
+        <motion.header
+          className="cardiac-header"
+          initial={{ opacity: 0, y: -12 }}
+          animate={revealed ? { opacity: 1, y: 0 } : { opacity: 0, y: -12 }}
+          transition={{ duration: 0.9, delay: 0.08, ease: LUXURY_EASE }}
+        >
           <Link className="cardiac-brand" to="/" aria-label="ASTRA Surgical Simulator home">
             <span className="cardiac-mark" aria-hidden="true">✚</span>
             ASTRA SURGICAL
@@ -104,13 +159,16 @@ export function LandingHero() {
             <a href="#training-demo">Vision Tech</a>
             <Link to={user ? '/dashboard' : '/auth'}>{user ? 'Dashboard' : 'Sign in'}</Link>
           </nav>
-        </header>
+        </motion.header>
 
         <motion.div
           className="cardiac-intro"
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+          variants={{
+            hidden: { opacity: 0, y: 20 },
+            visible: { opacity: 1, y: 0, transition: { duration: 0.95, delay: 0.14, ease: LUXURY_EASE } },
+          }}
+          initial="hidden"
+          animate={revealState}
         >
           <span className="cardiac-eyebrow">
             <Sparkles size={11} aria-hidden="true" /> Real-Time Webcam Surgery · 60 FPS WebGL
@@ -122,9 +180,13 @@ export function LandingHero() {
         <motion.h1
           id="cardiac-title"
           className="cardiac-title"
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.85, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
+          style={{ y: titleY, opacity: titleOpacity }}
+          variants={{
+            hidden: { opacity: 0, y: 36 },
+            visible: { opacity: 1, y: 0, transition: { duration: 1.05, delay: 0.18, ease: LUXURY_EASE } },
+          }}
+          initial="hidden"
+          animate={revealState}
         >
           <span>Stronger</span>{' '}
           <span>Hearts –</span>{' '}
@@ -138,9 +200,12 @@ export function LandingHero() {
         <motion.div
           className="cardiac-panel cardiac-status"
           aria-hidden="true"
-          initial={{ opacity: 0, x: -24 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.8, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          variants={{
+            hidden: { opacity: 0, x: -28 },
+            visible: { opacity: 1, x: 0, transition: { duration: 1.0, delay: 0.28, ease: LUXURY_EASE } },
+          }}
+          initial="hidden"
+          animate={revealState}
         >
           <span className="cardiac-label"><ChartNoAxesColumn /> Perfusion Index</span>
           <small>LAD Flow · 96%</small>
@@ -161,9 +226,12 @@ export function LandingHero() {
         <motion.div
           className="cardiac-panel cardiac-rate"
           aria-hidden="true"
-          initial={{ opacity: 0, x: 24 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.8, delay: 0.3, ease: [0.22, 1, 0.36, 1] }}
+          variants={{
+            hidden: { opacity: 0, x: 28 },
+            visible: { opacity: 1, x: 0, transition: { duration: 1.0, delay: 0.34, ease: LUXURY_EASE } },
+          }}
+          initial="hidden"
+          animate={revealState}
         >
           <span className="cardiac-label"><Activity /> Sinus Rhythm</span>
           <small>Lead II · Live 3D Sync</small>
@@ -175,9 +243,12 @@ export function LandingHero() {
 
         <motion.div
           className="cardiac-preview-wrap"
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.75, delay: 0.28 }}
+          variants={{
+            hidden: { opacity: 0, y: 22 },
+            visible: { opacity: 1, y: 0, transition: { duration: 0.95, delay: 0.32, ease: LUXURY_EASE } },
+          }}
+          initial="hidden"
+          animate={revealState}
         >
           <Link className="cardiac-preview" to="/briefing/cardio-cabg-anastomosis">
             <span>Perform Off-Pump<br />CABG heart surgery</span>
@@ -190,14 +261,17 @@ export function LandingHero() {
 
         <motion.div
           className="cardiac-action"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.75, delay: 0.36 }}
+          variants={{
+            hidden: { opacity: 0, y: 24 },
+            visible: { opacity: 1, y: 0, transition: { duration: 0.95, delay: 0.38, ease: LUXURY_EASE } },
+          }}
+          initial="hidden"
+          animate={revealState}
         >
           <p>Operate in 3D with<br />your bare hands.</p>
           <Link to="/calibration/cardio-cabg-anastomosis">Start simulation</Link>
         </motion.div>
-      </div>
+      </motion.div>
     </section>
   );
 }
