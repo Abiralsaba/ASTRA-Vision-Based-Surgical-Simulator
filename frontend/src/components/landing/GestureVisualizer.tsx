@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Line, OrbitControls, Sparkles } from '@react-three/drei';
-import { Pause, Play } from 'lucide-react';
 import * as THREE from 'three';
 import type { SurgicalInstrumentType } from '@astra/vision-engine';
 import { SurgicalInstrumentMesh } from '../simulator/SurgicalAssets3D';
@@ -375,15 +374,6 @@ export function GestureVisualizer() {
       </div>
 
       <div className="gesture-3d-controls">
-        <button
-          type="button"
-          className={`gesture-play-btn ${autoPlay ? 'is-active' : ''}`}
-          onClick={() => setAutoPlay((a) => !a)}
-        >
-          {autoPlay ? <Pause size={14} /> : <Play size={14} />}
-          {autoPlay ? 'Auto-Demo On' : 'Resume Auto-Demo'}
-        </button>
-
         <label className="gesture-slider">
           <span>Pinch Closure</span>
           <input

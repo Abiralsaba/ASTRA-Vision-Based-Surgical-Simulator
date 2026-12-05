@@ -510,25 +510,6 @@
   background: rgba(9, 15, 19, 0.88);
 }
 
-.gesture-play-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 14px;
-  border-radius: 99px;
-  border: 1px solid rgba(148, 179, 175, 0.3);
-  background: rgba(255, 255, 255, 0.05);
-  color: #e2e8f0;
-  font-size: 12px;
-  font-weight: 600;
-  transition: border-color 160ms ease, background 160ms ease;
-}
-.gesture-play-btn.is-active {
-  border-color: rgba(146, 219, 103, 0.6);
-  background: rgba(146, 219, 103, 0.14);
-  color: #bef29a;
-}
-
 .gesture-slider {
   display: flex;
   align-items: center;
