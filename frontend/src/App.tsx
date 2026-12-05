@@ -13,6 +13,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { AuthPage } from './pages/AuthPage';
 import { DiagnosticsPage } from './pages/DiagnosticsPage';
 import { useAstraStore } from './store/useAstraStore';
+import './components/landing/academy.css';
 
 function AppShell() {
   const location = useLocation();
