@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { Navbar } from './components/layout/Navbar';
 import { Footer } from './components/layout/Footer';
 import { LandingPage } from './pages/LandingPage';
@@ -24,15 +24,18 @@ function AppShell() {
   }, [hydrateAuth]);
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-  }, [location.pathname]);
+    const section = document.getElementById(location.hash.slice(1));
+    if (section) {
+      section.scrollIntoView();
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, [location.pathname, location.hash]);
 
   return (
     <>
-      <Navbar />
-      <main>
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
+      <Routes>
+        <Route element={<><Navbar /><main><Outlet /></main></>}>
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/library/:specialtyId" element={<SpecialtyPage />} />
           <Route path="/briefing/:moduleId" element={<BriefingPage />} />
@@ -42,9 +45,9 @@ function AppShell() {
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/diagnostics" element={<DiagnosticsPage />} />
           <Route path="/auth" element={<AuthPage />} />
-          <Route path="*" element={<LandingPage />} />
-        </Routes>
-      </main>
+        </Route>
+        <Route path="*" element={<main><LandingPage /></main>} />
+      </Routes>
       {!isSimRoute && <Footer />}
     </>
   );
