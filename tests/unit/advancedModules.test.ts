@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { HandInteractionSnapshot } from '@astra/vision-engine';
 import {
+  CabgBypassEngine,
+  CoronaryMappingEngine,
   ForeignBodyExtractionEngine,
   NeedleManipulationEngine,
   SessionAssessmentRecorder,
@@ -144,5 +146,84 @@ describe('ASTRA Advanced Training Modules (M6 Foreign Body & M7 Needle Manipulat
     const report = recorder.finalize(t + 100);
     expect(report.passed).toBe(true);
     expect(report.overallScore).toBeGreaterThan(85);
+  });
+
+  it('completes all 4 stages of Module 8 (CABG LIMA-to-LAD Bypass) and restores 96% LAD perfusion', () => {
+    const engine = new CabgBypassEngine();
+    const recorder = new SessionAssessmentRecorder({
+      moduleId: 'cardio-cabg-anastomosis',
+      mode: 'examination',
+      weights: { accuracy: 0.3, timeEfficiency: 0.1, stability: 0.2, safety: 0.25, completion: 0.15 },
+      targetTimeSeconds: 180,
+      totalObjectives: 10,
+    });
+    recorder.start(0);
+
+    let t = 100;
+    const init = engine.getState();
+    expect(init.stage).toBe('stabilize');
+    expect(init.perfusionPct).toBe(22);
+
+    // Stage 1: Lock epicardial stabilizer at mid-LAD
+    let st = engine.step(
+      makeHand({ worldPosition: init.stabilizerTarget, instrumentActionActive: true }),
+      (t += 200),
+      recorder
+    );
+    expect(st.stabilized).toBe(true);
+    expect(st.stage).toBe('clamp');
+
+    // Stage 2: Apply proximal & distal Bulldog micro-clamps
+    for (const cl of st.clamps) {
+      st = engine.step(
+        makeHand({ worldPosition: cl.position, instrumentActionActive: true }),
+        (t += 200),
+        recorder
+      );
+    }
+    expect(st.stage).toBe('arteriotomy');
+
+    // Stage 3: Execute 3-point longitudinal LAD arteriotomy
+    for (const pt of st.arteriotomyPoints) {
+      st = engine.step(
+        makeHand({ worldPosition: pt.position, instrumentActionActive: true }),
+        (t += 200),
+        recorder
+      );
+    }
+    expect(st.stage).toBe('anastomosis');
+
+    // Stage 4: Place all 4 circumferential 7-0 Prolene LIMA-to-LAD sutures
+    for (const sut of st.suturePoints) {
+      st = engine.step(
+        makeHand({ worldPosition: sut.position, wristRollRad: 0.45, instrumentActionActive: true }),
+        (t += 200),
+        recorder
+      );
+    }
+    expect(st.complete).toBe(true);
+    expect(st.stage).toBe('complete');
+    expect(st.perfusionPct).toBe(96);
+
+    const report = recorder.finalize(t + 100);
+    expect(report.passed).toBe(true);
+    expect(report.overallScore).toBeGreaterThan(85);
+  });
+
+  it('completes all 8 landmarks in Module 9 (Coronary & Great Vessel Mapping) with X-ray & BPM controls', () => {
+    const engine = new CoronaryMappingEngine();
+    engine.setXrayMode(true);
+    engine.setBpm(0); // Cardioplegia arrest mode
+    const init = engine.getState();
+    expect(init.xrayMode).toBe(true);
+    expect(init.bpm).toBe(0);
+    expect(init.landmarks).toHaveLength(8);
+
+    let st = init;
+    for (const lm of init.landmarks) {
+      st = engine.selectLandmark(lm.id, 100);
+    }
+    expect(st.complete).toBe(true);
+    expect(st.correctCount).toBe(8);
   });
 });

@@ -183,4 +183,38 @@ describe('ASTRA Vision Engine — Synthetic Landmark Verification', () => {
     expect(profile.hands.right.pinchActivateThreshold).toBeLessThan(profile.hands.right.pinchReleaseThreshold);
     expect(profile.hands.left.neutralScale).toBeGreaterThan(0.12);
   });
+
+  it('tolerates brief 1-frame webcam glitches during calibration hold without wiping progress', () => {
+    const wizard = new CalibrationWizardEngine(300);
+    wizard.setCameraStatus(true, 0.9);
+
+    let t = 0;
+    for (let i = 0; i < 5; i++) {
+      t += 30;
+      const r = extractHandFeatures(
+        buildSyntheticHandDetection({ side: 'right', palmX: 0.65, palmY: 0.55, scale: 0.22, pinchRatio: 0.72 }),
+        'right',
+        t
+      );
+      wizard.update(null, r, t, false);
+    }
+
+    // Inject a 60ms empty-frame glitch (< 380ms grace)
+    t += 60;
+    const glitchState = wizard.update(null, null, t, false);
+    expect(glitchState.progress).toBeGreaterThan(0.2);
+
+    // Resume steady hold and verify smooth transition to PINCH_POSE
+    let st = glitchState;
+    for (let i = 0; i < 10; i++) {
+      t += 30;
+      const r = extractHandFeatures(
+        buildSyntheticHandDetection({ side: 'right', palmX: 0.65, palmY: 0.55, scale: 0.22, pinchRatio: 0.72 }),
+        'right',
+        t
+      );
+      st = wizard.update(null, r, t, false);
+    }
+    expect(st.step).toBe('PINCH_POSE');
+  });
 });

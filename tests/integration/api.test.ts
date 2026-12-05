@@ -16,7 +16,7 @@ describe('ASTRA Backend REST API + Live MySQL Integration', () => {
     expect(res.body.database).toBe('connected');
   });
 
-  it('GET /api/v1/catalog/specialties & modules return all 9 specialties and 7 playable modules', async () => {
+  it('GET /api/v1/catalog/specialties & modules return all 9 specialties and 9 playable modules', async () => {
     const specRes = await request(app).get('/api/v1/catalog/specialties');
     expect(specRes.status).toBe(200);
     expect(specRes.body.specialties).toHaveLength(9);
@@ -24,7 +24,7 @@ describe('ASTRA Backend REST API + Live MySQL Integration', () => {
     const modRes = await request(app).get('/api/v1/catalog/modules');
     expect(modRes.status).toBe(200);
     const playable = modRes.body.modules.filter((m: { status: string }) => m.status === 'available');
-    expect(playable).toHaveLength(7);
+    expect(playable).toHaveLength(9);
   });
 
   it('authenticates seeded Student and Instructor accounts and rejects invalid credentials', async () => {
@@ -125,7 +125,7 @@ describe('ASTRA Backend REST API + Live MySQL Integration', () => {
       .set('Authorization', `Bearer ${instructorToken}`);
     expect(instDash.status).toBe(200);
     expect(instDash.body.students.length).toBeGreaterThanOrEqual(2);
-    expect(instDash.body.criteria.length).toBeGreaterThanOrEqual(7);
+    expect(instDash.body.criteria.length).toBeGreaterThanOrEqual(9);
   });
 
   it('serves leaderboard rankings, saves MySQL user calibration profile, and exports instructor CSV', async () => {
