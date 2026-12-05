@@ -201,6 +201,7 @@ export class StabilizedScalarChannel {
   }
 
   setAlgorithm(algorithm: FilterAlgorithm): void {
+    if (this.cfg.algorithm === algorithm) return;
     this.cfg.algorithm = algorithm;
     const prev = this.lastOutput;
     this.filterImpl = createScalarFilter(this.cfg);

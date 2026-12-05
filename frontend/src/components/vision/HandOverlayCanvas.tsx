@@ -16,6 +16,7 @@ interface Props {
   leftPinching?: boolean;
   rightPinching?: boolean;
   showSafeBox?: boolean;
+  aspectRatio?: number;
   className?: string;
 }
 
@@ -29,9 +30,12 @@ export function HandOverlayCanvas({
   leftPinching = false,
   rightPinching = false,
   showSafeBox = false,
+  aspectRatio = 16 / 9,
   className = '',
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasWidth = 640;
+  const canvasHeight = Math.max(240, Math.round(canvasWidth / Math.max(0.5, aspectRatio)));
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -103,13 +107,13 @@ export function HandOverlayCanvas({
 
     drawHand(leftLandmarks, '#00E5FF', leftPinching, 'LEFT');
     drawHand(rightLandmarks, '#14B8A6', rightPinching, 'RIGHT');
-  }, [leftLandmarks, rightLandmarks, leftPinching, rightPinching, showSafeBox]);
+  }, [leftLandmarks, rightLandmarks, leftPinching, rightPinching, showSafeBox, canvasHeight]);
 
   return (
     <canvas
       ref={canvasRef}
-      width={640}
-      height={360}
+      width={canvasWidth}
+      height={canvasHeight}
       className={`pointer-events-none h-full w-full ${className}`}
     />
   );

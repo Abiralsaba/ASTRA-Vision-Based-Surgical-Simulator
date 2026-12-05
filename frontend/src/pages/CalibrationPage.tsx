@@ -82,6 +82,7 @@ export function CalibrationPage() {
     verifiedCount: 0,
   });
   const targetSlotRef = useRef({ xPct: 30, yPct: 50 });
+  const lastProfileRef = useRef<CalibrationWizardState['profile']>(null);
 
   useEffect(() => {
     extractorRef.current.setAspectRatio(telemetry.videoAspect);
@@ -108,7 +109,8 @@ export function CalibrationPage() {
       const raw = extractorRef.current.extractRawFeatures(dets, now);
       const next = wizardRef.current.update(raw.left, raw.right, now, false);
 
-      if (next.profile) {
+      if (next.profile && next.profile !== lastProfileRef.current) {
+        lastProfileRef.current = next.profile;
         extractorRef.current.setCalibration(next.profile);
       }
 
@@ -254,6 +256,7 @@ export function CalibrationPage() {
                     rightLandmarks={overlayHands.right}
                     leftPinching={overlayHands.leftPinch}
                     rightPinching={overlayHands.rightPinch}
+                    aspectRatio={telemetry.videoAspect}
                     showSafeBox
                   />
                 </div>
@@ -429,13 +432,31 @@ export function CalibrationPage() {
                       : 'No hand'}
                   </span>
                 </div>
-                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                <div className="relative mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-75"
                     style={{
                       width: `${Math.min(100, Math.round((wizardState.livePinchRatio ?? 0) * 100))}%`,
                     }}
                   />
+                  {activeProfile && (
+                    <>
+                      <div
+                        title="Calibrated Grab Threshold"
+                        className="absolute top-0 bottom-0 w-0.5 bg-emerald-300 shadow-[0_0_6px_#10b981]"
+                        style={{
+                          left: `${Math.min(98, Math.round(activeProfile.hands.right.pinchActivateThreshold * 100))}%`,
+                        }}
+                      />
+                      <div
+                        title="Calibrated Drop Threshold"
+                        className="absolute top-0 bottom-0 w-0.5 bg-amber-300 shadow-[0_0_6px_#f59e0b]"
+                        style={{
+                          left: `${Math.min(98, Math.round(activeProfile.hands.right.pinchReleaseThreshold * 100))}%`,
+                        }}
+                      />
+                    </>
+                  )}
                 </div>
                 {activeProfile && (
                   <div className="mt-2 grid grid-cols-3 gap-2 font-mono-tech text-[10px] text-slate-400">
