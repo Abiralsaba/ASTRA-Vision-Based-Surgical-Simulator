@@ -103,6 +103,8 @@ async function main() {
     ['neuro-deformable-tissue', 'neurosurgery', 'deformable-tissue-interaction', 'Deformable Tissue Interaction', 'Module 05 · Real-Time XPBD Soft-Body Retraction & SOFA Adapter', 'available', 'Advanced', 8, 'xpbd-deformable', 'In-browser XPBD soft-tissue solver with optional LGPL-2.1 SofaPython3 adapter.', 120, [0.25, 0.15, 0.20, 0.25, 0.15]],
     ['trauma-foreign-body', 'emergency-trauma', 'foreign-body-extraction', 'Foreign Body Extraction', 'Module 06 · Constrained Trauma Corridor Retrieval Under Timer', 'available', 'Intermediate', 6, 'rigid-rapier', 'Constrained cylindrical trauma corridor extraction with strict pinch ownership.', 95, [0.25, 0.25, 0.15, 0.20, 0.15]],
     ['basic-needle-manipulation', 'basic-skills', 'needle-manipulation', 'Needle Manipulation', 'Module 07 · Curved Suture Needle Wrist-Pronation Arc Drill', 'available', 'Intermediate', 7, 'surface-path', 'Curved needle pass kinematics with wrist-roll alignment scoring.', 110, [0.35, 0.15, 0.20, 0.15, 0.15]],
+    ['cardio-cabg-anastomosis', 'cardiovascular', 'cabg-coronary-bypass', 'CABG: LIMA-to-LAD Coronary Bypass', 'Module 08 · 4-Stage Off-Pump Beating-Heart Revascularization', 'available', 'Advanced', 10, 'surface-path', 'Staged beating-heart epicardial CABG with synchronized Lead II ECG telemetry.', 180, [0.30, 0.10, 0.20, 0.25, 0.15]],
+    ['cardio-vessel-id', 'cardiovascular', 'vessel-identification', 'Coronary & Great Vessel Mapping', 'Module 09 · Beating 3D Heart Surgical Landmark & Valve Atlas', 'available', 'Intermediate', 7, 'anatomy-interactive', 'Sculpted multi-chamber beating 3D human heart with X-ray valves and 8-landmark drill.', 120, [0.45, 0.15, 0.10, 0.05, 0.25]],
   ];
 
   for (const m of playableModules) {

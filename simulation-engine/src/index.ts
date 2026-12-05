@@ -10,3 +10,5 @@ export * from './modules/anatomyLabEngine';
 export * from './modules/deformableTissueEngine';
 export * from './modules/foreignBodyEngine';
 export * from './modules/needleManipulationEngine';
+export * from './modules/cabgBypassEngine';
+export * from './modules/coronaryMappingEngine';
