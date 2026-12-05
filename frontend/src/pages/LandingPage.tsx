@@ -18,6 +18,8 @@ import { OPERATION_MODULES, SURGICAL_SPECIALTIES } from '@astra/simulation-engin
 import { LandingHero } from '../components/landing/LandingHero';
 import { AnatomyShowcase3D } from '../components/landing/AnatomyShowcase3D';
 import { GestureVisualizer } from '../components/landing/GestureVisualizer';
+import { CosmicStarfieldCanvas } from '../components/landing/CosmicStarfieldCanvas';
+import { KineticGhostBackdrop, KineticTelemetryStrip } from '../components/landing/KineticMarqueeBand';
 import '../components/landing/academy.css';
 
 const disciplines = [
@@ -73,6 +75,26 @@ const staggerContainer = {
   visible: { transition: { staggerChildren: 0.09 } },
 };
 
+const TELEMETRY_MARQUEE_A = [
+  'OFF-PUMP CABG BYPASS',
+  '43,450 HUBMAP CARDIAC VERTICES',
+  '21-LANDMARK BARE-HAND VISION',
+  'ZERO-DRIFT TROCAR FULCRUM IK',
+  'REAL-TIME XPBD SOFT-TISSUE PHYSICS',
+  '100% LOCAL WEBCAM PRIVACY',
+  'LIVE LEAD II ECG TELEMETRY',
+];
+
+const TELEMETRY_MARQUEE_B = [
+  'CARDIOVASCULAR SURGERY',
+  'LAPAROSCOPIC PEG TRANSFER',
+  'NEUROSURGERY SOFT TISSUE',
+  'GENERAL MICRO-INCISION',
+  'EMERGENCY TRAUMA EXTRACTION',
+  'CURVED NEEDLE SUTURING',
+  '60 FPS WEBGL2 OPERATING ROOM',
+];
+
 export function LandingPage() {
   const { scrollYProgress } = useScroll();
   const smoothProgress = useSpring(scrollYProgress, { stiffness: 140, damping: 24, restDelta: 0.001 });
@@ -87,9 +109,12 @@ export function LandingPage() {
       {/* Razor-thin animated scroll progress beam */}
       <motion.div className="scroll-progress-beam" style={{ scaleX: smoothProgress }} aria-hidden="true" />
 
+      {/* Living Deep-Space Starfield, Constellation Lines & Shooting Stars */}
+      <CosmicStarfieldCanvas />
+
       <LandingHero />
 
-      <div className="academy">
+      <div className="academy academy-cosmic">
         {/* Live Technical Architecture Telemetry Ribbon */}
         <div className="metrics-ribbon">
           <div className="academy-wrap metrics-grid">
@@ -112,53 +137,62 @@ export function LandingPage() {
           </div>
         </div>
 
-        {/* Platform Disciplines */}
-        <section id="about" className="academy-wrap academy-section">
-          <motion.div
-            className="section-heading"
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.25 }}
-            variants={fadeUp}
-          >
-            <div>
-              <p className="section-label">The platform</p>
-              <h2>Medicine in practice.</h2>
-            </div>
-            <p>
-              ASTRA brings touchless 3D surgical simulation, HuBMAP reference anatomy, and deterministic motor telemetry directly into your browser.
-            </p>
-          </motion.div>
+        {/* Seamless Rolling Surgical Telemetry Marquee */}
+        <KineticTelemetryStrip items={TELEMETRY_MARQUEE_A} speedSec={42} />
 
-          <motion.div
-            className="discipline-list"
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.2 }}
-            variants={staggerContainer}
-          >
-            {disciplines.map(({ name, badge, icon: Icon, description, href }) => (
-              <motion.article key={name} variants={fadeUp} className="discipline-card">
-                <div className="discipline-top">
-                  <span className="discipline-icon-box">
-                    <Icon aria-hidden="true" />
-                  </span>
-                  <small className={href ? 'is-live' : ''}>{badge}</small>
-                </div>
-                <h3>
-                  {href ? (
-                    <Link to={href}>
-                      {name}
-                      <ArrowUpRight size={19} aria-hidden="true" />
-                    </Link>
-                  ) : (
-                    name
-                  )}
-                </h3>
-                <p>{description}</p>
-              </motion.article>
-            ))}
-          </motion.div>
+        {/* Platform Disciplines with Whisper-Quiet Kinetic Outlined Backdrop */}
+        <section id="about" className="academy-section academy-kinetic-section">
+          <KineticGhostBackdrop
+            topLine="ASTRA SURGICAL · VISION SIMULATION · CARDIAC PRECISION · "
+            bottomLine="BARE-HAND CONTROL · REAL-TIME ANATOMY · ZERO CONTROLLERS · "
+          />
+          <div className="academy-wrap academy-section-inner">
+            <motion.div
+              className="section-heading"
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, amount: 0.25 }}
+              variants={fadeUp}
+            >
+              <div>
+                <p className="section-label">The platform</p>
+                <h2>Medicine in practice.</h2>
+              </div>
+              <p>
+                ASTRA brings touchless 3D surgical simulation, HuBMAP reference anatomy, and deterministic motor telemetry directly into your browser.
+              </p>
+            </motion.div>
+
+            <motion.div
+              className="discipline-list"
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, amount: 0.2 }}
+              variants={staggerContainer}
+            >
+              {disciplines.map(({ name, badge, icon: Icon, description, href }) => (
+                <motion.article key={name} variants={fadeUp} className="discipline-card">
+                  <div className="discipline-top">
+                    <span className="discipline-icon-box">
+                      <Icon aria-hidden="true" />
+                    </span>
+                    <small className={href ? 'is-live' : ''}>{badge}</small>
+                  </div>
+                  <h3>
+                    {href ? (
+                      <Link to={href}>
+                        {name}
+                        <ArrowUpRight size={19} aria-hidden="true" />
+                      </Link>
+                    ) : (
+                      name
+                    )}
+                  </h3>
+                  <p>{description}</p>
+                </motion.article>
+              ))}
+            </motion.div>
+          </div>
         </section>
 
         {/* Interactive 3D HuBMAP Cardiac Anatomy Showcase */}
@@ -270,8 +304,12 @@ export function LandingPage() {
         </section>
 
         {/* Flagship Surgical Operations Interactive Showcase */}
-        <section className="flagship-ops-band">
-          <div className="academy-wrap">
+        <section className="flagship-ops-band academy-kinetic-section">
+          <KineticGhostBackdrop
+            topLine="OFF-PUMP CABG · CORONARY MAPPING · FULCRUM LAPAROSCOPY · "
+            bottomLine="MICRO-SUTURING · SOFT-TISSUE XPBD · CLINICAL TELEMETRY · "
+          />
+          <div className="academy-wrap academy-section-inner">
             <motion.div
               className="section-heading"
               initial="hidden"
@@ -330,6 +368,9 @@ export function LandingPage() {
             </motion.div>
           </div>
         </section>
+
+        {/* Counter-Scrolling Specialty Kinetic Divider */}
+        <KineticTelemetryStrip items={TELEMETRY_MARQUEE_B} reverse speedSec={46} />
 
         {/* Full Surgical Specialties Catalog */}
         <section className="training-library">

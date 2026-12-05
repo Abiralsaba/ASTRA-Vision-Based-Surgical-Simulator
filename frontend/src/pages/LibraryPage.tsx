@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { ArrowRight, ArrowUpRight, Check } from 'lucide-react';
 import { OPERATION_MODULES, SURGICAL_SPECIALTIES } from '@astra/simulation-engine';
 import { useAstraStore } from '../store/useAstraStore';
+import { CosmicStarfieldCanvas } from '../components/landing/CosmicStarfieldCanvas';
 
 const available = OPERATION_MODULES.filter((module) => module.status === 'available');
 
@@ -21,8 +22,9 @@ export function LibraryPage() {
   );
 
   return (
-    <div className="academy catalog-page">
-      <div className="academy-wrap">
+    <div className="academy academy-cosmic catalog-page">
+      <CosmicStarfieldCanvas />
+      <div className="academy-wrap academy-section-inner">
         <motion.header
           className="library-photo-banner"
           initial={{ opacity: 0, y: 16 }}

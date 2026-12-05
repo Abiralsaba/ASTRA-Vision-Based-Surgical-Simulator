@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 import { getModulesBySpecialty, getSpecialtyById } from '@astra/simulation-engine';
 import { useAstraStore } from '../store/useAstraStore';
+import { CosmicStarfieldCanvas } from '../components/landing/CosmicStarfieldCanvas';
 
 const availability = { available: 'Available now', planned: 'Planned', in_development: 'In development' };
 
@@ -13,8 +14,9 @@ export function SpecialtyPage() {
   const sessions = useAstraStore((state) => state.localSessions);
 
   return (
-    <div className="academy catalog-page">
-      <div className="academy-wrap">
+    <div className="academy academy-cosmic catalog-page">
+      <CosmicStarfieldCanvas />
+      <div className="academy-wrap academy-section-inner">
         <Link to="/library" className="academy-textlink">
           <ArrowLeft size={16} /> Simulation library
         </Link>
