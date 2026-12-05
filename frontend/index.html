@@ -9,6 +9,8 @@
       content="ASTRA — The Future of Surgical Training. Interactive vision-based virtual surgical education using real-time webcam hand tracking and 3D anatomy simulation."
     />
     <link rel="stylesheet" href="/startup/intro.css" />
+    <link rel="preload" href="/models/cardiac-hero.glb" as="fetch" crossorigin />
+    <link rel="preload" href="/images/glass-heart.webp" as="image" type="image/webp" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -26,11 +28,16 @@
         <div class="startup-content">
           <p class="startup-brand"><span aria-hidden="true">✚</span> ASTRA</p>
           <p class="startup-tagline">VISION-BASED SURGICAL SIMULATOR</p>
-          <div class="startup-progress" aria-hidden="true"></div>
+          <div class="startup-meter" aria-hidden="true">
+            <div class="startup-progress">
+              <div class="startup-progress-fill" id="startup-progress-fill"></div>
+            </div>
+            <span class="startup-percent" id="startup-percent">00%</span>
+          </div>
           <p class="startup-status" role="status">Preparing sterile 3D operating suite…</p>
           <button class="startup-retry" type="button" hidden>Reload ASTRA</button>
           <noscript>
-            <style>.startup-status, .startup-progress { display: none; }</style>
+            <style>.startup-status, .startup-meter { display: none; }</style>
             <p>Enable JavaScript to open ASTRA.</p>
           </noscript>
         </div>

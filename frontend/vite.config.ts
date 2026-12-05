@@ -69,7 +69,10 @@ export default defineConfig({
           if (id.includes('@react-three/rapier') || id.includes('@dimforge/rapier')) {
             return 'physics-vendor';
           }
-          if (id.includes('framer-motion') || id.includes('recharts')) {
+          if (id.includes('recharts') || id.includes('d3-')) {
+            return 'charts-vendor';
+          }
+          if (id.includes('framer-motion') || id.includes('lenis')) {
             return 'motion-vendor';
           }
           return undefined;
