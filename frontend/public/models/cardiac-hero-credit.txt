@@ -1,0 +1,16 @@
+ASTRA landing page heart
+
+Adapted from two HuBMAP Human Reference Atlas models by Kristen Browne and Heidi Schlehlein (2024).
+3D Reference Organ for Heart, Female v1.3
+https://doi.org/10.48539/HBM449.SHRV.225
+3D Reference Organ for Blood Vasculature, Female v1.3
+https://doi.org/10.48539/HBM322.KKFC.394
+
+Both models are licensed under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+
+ASTRA combines selected chambers and vessels, centers and scales the meshes,
+and adds glass materials and an illustrative heartbeat animation.
+
+Studio reflections use the Lebombo panorama by Greg Zaal, Poly Haven (CC0).
+https://polyhaven.com/a/lebombo
