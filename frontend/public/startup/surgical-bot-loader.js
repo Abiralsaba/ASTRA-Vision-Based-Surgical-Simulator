@@ -5,7 +5,26 @@
 
   const retry = screen.querySelector('.startup-retry');
   const statusEl = screen.querySelector('.startup-status');
+  const progressFill = document.getElementById('startup-progress-fill');
+  const percentEl = document.getElementById('startup-percent');
   if (retry) retry.addEventListener('click', () => location.reload());
+
+  let targetProgress = 0.24;
+  let displayProgress = 0.04;
+  let finishing = false;
+  let finishCallback = null;
+  let reached100At = 0;
+
+  window.__astraSetProgressTarget = (val) => {
+    targetProgress = Math.max(targetProgress, Math.min(1, Number(val) || 0));
+  };
+
+  window.__astraFinishLoader = (cb) => {
+    targetProgress = 1;
+    finishing = true;
+    finishCallback = typeof cb === 'function' ? cb : null;
+    if (statusEl) statusEl.textContent = 'Operating suite ready.';
+  };
 
   const statusSteps = [
     'Preparing sterile 3D operating suite…',
@@ -14,7 +33,7 @@
   ];
   let statusIdx = 0;
   const statusTimer = window.setInterval(() => {
-    if (!statusEl || screen.classList.contains('is-leaving')) return;
+    if (!statusEl || finishing || screen.classList.contains('is-leaving')) return;
     statusIdx = (statusIdx + 1) % statusSteps.length;
     statusEl.textContent = statusSteps[statusIdx];
   }, 620);
@@ -566,10 +585,10 @@
     resizeObserver.disconnect();
   }
 
+  // Keep animation alive smoothly through the silk curtain lift; only stop when removed from DOM
   const observer = new MutationObserver(() => {
-    if (screen.classList.contains('is-leaving') || !screen.isConnected) stop();
+    if (!screen.isConnected) stop();
   });
-  observer.observe(screen, { attributes: true, attributeFilter: ['class'] });
   if (screen.parentElement) observer.observe(screen.parentElement, { childList: true });
 
   const resizeObserver = new ResizeObserver(() => {
@@ -585,13 +604,46 @@
   resizeObserver.observe(canvas);
 
   if (reduced) {
+    if (progressFill) progressFill.style.transform = 'scaleX(1)';
+    if (percentEl) percentEl.textContent = '100%';
     render(0.45);
     return;
   }
 
   const started = performance.now();
+  let lastNow = started;
   function tick(now) {
     if (stopped) return;
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+    lastNow = now;
+
+    // Gentle organic crawl toward 0.92 while waiting on assets, then crisp glide to 1.00 when ready
+    if (!finishing && targetProgress < 0.92) {
+      targetProgress = Math.min(0.92, targetProgress + dt * 0.28);
+    }
+    const rate = finishing ? 15.5 : 6.2;
+    displayProgress += (targetProgress - displayProgress) * (1 - Math.exp(-dt * rate));
+    if (finishing && displayProgress > 0.992) {
+      displayProgress = 1;
+    }
+
+    if (progressFill) {
+      progressFill.style.transform = `scaleX(${Math.max(0.04, displayProgress).toFixed(4)})`;
+    }
+    if (percentEl) {
+      const pct = Math.min(100, Math.round(displayProgress * 100));
+      percentEl.textContent = `${pct < 10 ? '0' : ''}${pct}%`;
+    }
+
+    if (finishing && displayProgress >= 1) {
+      if (!reached100At) reached100At = now;
+      if (finishCallback && now - reached100At >= 80) {
+        const cb = finishCallback;
+        finishCallback = null;
+        cb();
+      }
+    }
+
     render((now - started) / 1000);
     frame = requestAnimationFrame(tick);
   }
