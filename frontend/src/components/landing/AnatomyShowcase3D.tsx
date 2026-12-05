@@ -98,18 +98,18 @@ function ShowcaseHeartRig({
   });
 
   // Matches AnatomicalHeart3D internal normalization (scale * 0.275)
-  const heartScale = 3.95;
+  const heartScale = 3.35;
   const norm = heartScale * 0.275;
 
   return (
     <group>
-      <Float speed={1.25} rotationIntensity={0.05} floatIntensity={0.14}>
+      <Float speed={1.15} rotationIntensity={0.04} floatIntensity={0.1}>
         <group ref={rigRef} position={[0, -0.02, 0]}>
           <AnatomicalHeart3D
             visualStyle={visualMode === 'glass' ? 'holographic' : 'clinical'}
             xrayMode={visualMode === 'xray'}
             bpm={bpm}
-            beatIntensity={1.45}
+            beatIntensity={1.18}
             showStenosis={visualMode !== 'glass'}
             showLimaGraft={activeHotspot.id === 'lad' && visualMode === 'clinical'}
             scale={heartScale}
@@ -212,7 +212,7 @@ export function AnatomyShowcase3D() {
         </div>
 
         <Canvas
-          camera={{ position: [0, 0.08, 3.25], fov: 38 }}
+          camera={{ position: [0, 0.08, 3.55], fov: 36 }}
           dpr={[1, 2]}
           gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
         >
