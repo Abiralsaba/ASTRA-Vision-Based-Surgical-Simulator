@@ -3,6 +3,7 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, Environment } from '@react-three/drei';
 import type * as THREE from 'three';
 import type { OperationModuleSpec } from '@astra/simulation-engine';
+import { AnatomicalHeart3D } from './AnatomicalHeart3D';
 
 function PreviewMesh({ kind }: { kind: OperationModuleSpec['previewAnatomy'] }) {
   const ref = useRef<THREE.Group>(null);
@@ -14,19 +15,8 @@ function PreviewMesh({ kind }: { kind: OperationModuleSpec['previewAnatomy'] }) 
 
   if (kind === 'heart') {
     return (
-      <group ref={ref}>
-        <mesh position={[0.1, -0.05, 0]} scale={[0.88, 1.25, 0.8]}>
-          <sphereGeometry args={[0.55, 32, 24]} />
-          <meshPhysicalMaterial color="#0ea5e9" emissive="#0369a1" emissiveIntensity={0.35} roughness={0.18} transmission={0.45} thickness={1} clearcoat={1} />
-        </mesh>
-        <mesh position={[-0.28, 0.05, 0.08]} scale={[0.85, 1.05, 0.8]}>
-          <sphereGeometry args={[0.42, 28, 20]} />
-          <meshPhysicalMaterial color="#14b8a6" emissive="#0f766e" emissiveIntensity={0.35} roughness={0.2} clearcoat={1} />
-        </mesh>
-        <mesh position={[0, 0.62, 0]} rotation={[0, 0, -0.25]}>
-          <torusGeometry args={[0.25, 0.08, 16, 32, Math.PI]} />
-          <meshStandardMaterial color="#38bdf8" roughness={0.2} metalness={0.25} />
-        </mesh>
+      <group ref={ref} position={[0, -0.18, 0]}>
+        <AnatomicalHeart3D visualStyle="clinical" bpm={72} showStenosis scale={2.45} />
       </group>
     );
   }

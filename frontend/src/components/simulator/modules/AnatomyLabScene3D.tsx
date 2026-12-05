@@ -1,9 +1,10 @@
-import { useMemo, useRef } from 'react';
+import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import type { HandInteractionSnapshot } from '@astra/vision-engine';
 import type { AnatomyLabState, OrganAssemblyId, TrainingMode } from '@astra/simulation-engine';
+import { AnatomicalHeart3D } from '../../three/AnatomicalHeart3D';
 
 interface Props {
   state: AnatomyLabState;
@@ -15,66 +16,10 @@ interface Props {
 }
 
 function OrganGeometry({ organ }: { organ: OrganAssemblyId }) {
-  const { aortaGeo, paGeo, svcGeo } = useMemo(() => {
-    const aortaCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.01, 0.09, 0.0),
-      new THREE.Vector3(0.05, 0.22, 0.02),
-      new THREE.Vector3(-0.02, 0.27, -0.02),
-      new THREE.Vector3(-0.09, 0.19, -0.05),
-      new THREE.Vector3(-0.08, -0.1, -0.08),
-    ]);
-    const paCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.03, 0.07, 0.06),
-      new THREE.Vector3(0.06, 0.16, 0.08),
-      new THREE.Vector3(0.15, 0.14, 0.02),
-    ]);
-    const svcCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.12, 0.06, -0.02),
-      new THREE.Vector3(-0.14, 0.22, -0.02),
-    ]);
-    return {
-      aortaGeo: new THREE.TubeGeometry(aortaCurve, 32, 0.036, 16, false),
-      paGeo: new THREE.TubeGeometry(paCurve, 24, 0.028, 14, false),
-      svcGeo: new THREE.TubeGeometry(svcCurve, 16, 0.026, 14, false),
-    };
-  }, []);
-
   if (organ === 'heart') {
     return (
-      <group>
-        <mesh position={[0.06, -0.04, 0]} rotation={[0, 0, -0.22]} scale={[0.9, 1.3, 0.85]}>
-          <sphereGeometry args={[0.16, 36, 28]} />
-          <meshPhysicalMaterial
-            color="#0ea5e9"
-            emissive="#0369a1"
-            emissiveIntensity={0.35}
-            roughness={0.16}
-            transmission={0.42}
-            thickness={0.8}
-            clearcoat={1}
-          />
-        </mesh>
-        <mesh position={[-0.08, 0.0, 0.03]} scale={[0.85, 1.1, 0.82]}>
-          <sphereGeometry args={[0.13, 32, 24]} />
-          <meshPhysicalMaterial
-            color="#14b8a6"
-            emissive="#0f766e"
-            emissiveIntensity={0.32}
-            roughness={0.18}
-            transmission={0.38}
-            thickness={0.6}
-            clearcoat={1}
-          />
-        </mesh>
-        <mesh geometry={aortaGeo}>
-          <meshStandardMaterial color="#f43f5e" roughness={0.25} metalness={0.15} />
-        </mesh>
-        <mesh geometry={paGeo}>
-          <meshStandardMaterial color="#2dd4bf" roughness={0.25} metalness={0.15} />
-        </mesh>
-        <mesh geometry={svcGeo}>
-          <meshStandardMaterial color="#38bdf8" roughness={0.25} metalness={0.15} />
-        </mesh>
+      <group position={[0, -0.05, 0]}>
+        <AnatomicalHeart3D visualStyle="clinical" bpm={72} showStenosis scale={0.95} />
       </group>
     );
   }
