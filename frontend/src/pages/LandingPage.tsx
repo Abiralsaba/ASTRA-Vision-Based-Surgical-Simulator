@@ -19,7 +19,7 @@ import { LandingHero } from '../components/landing/LandingHero';
 import { AnatomyShowcase3D } from '../components/landing/AnatomyShowcase3D';
 import { GestureVisualizer } from '../components/landing/GestureVisualizer';
 import { CosmicStarfieldCanvas } from '../components/landing/CosmicStarfieldCanvas';
-import { KineticGhostBackdrop, KineticTelemetryStrip } from '../components/landing/KineticMarqueeBand';
+import { KineticTelemetryStrip } from '../components/landing/KineticMarqueeBand';
 import '../components/landing/academy.css';
 
 const disciplines = [
@@ -140,12 +140,8 @@ export function LandingPage() {
         {/* Seamless Rolling Surgical Telemetry Marquee */}
         <KineticTelemetryStrip items={TELEMETRY_MARQUEE_A} speedSec={42} />
 
-        {/* Platform Disciplines with Whisper-Quiet Kinetic Outlined Backdrop */}
+        {/* Platform Disciplines */}
         <section id="about" className="academy-section academy-kinetic-section">
-          <KineticGhostBackdrop
-            topLine="ASTRA SURGICAL · VISION SIMULATION · CARDIAC PRECISION · "
-            bottomLine="BARE-HAND CONTROL · REAL-TIME ANATOMY · ZERO CONTROLLERS · "
-          />
           <div className="academy-wrap academy-section-inner">
             <motion.div
               className="section-heading"
@@ -305,10 +301,6 @@ export function LandingPage() {
 
         {/* Flagship Surgical Operations Interactive Showcase */}
         <section className="flagship-ops-band academy-kinetic-section">
-          <KineticGhostBackdrop
-            topLine="OFF-PUMP CABG · CORONARY MAPPING · FULCRUM LAPAROSCOPY · "
-            bottomLine="MICRO-SUTURING · SOFT-TISSUE XPBD · CLINICAL TELEMETRY · "
-          />
           <div className="academy-wrap academy-section-inner">
             <motion.div
               className="section-heading"
