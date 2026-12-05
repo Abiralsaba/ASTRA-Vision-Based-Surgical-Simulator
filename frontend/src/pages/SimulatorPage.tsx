@@ -7,6 +7,7 @@ import {
   Camera,
   CheckCircle2,
   Cpu,
+  Crosshair,
   Eye,
   Flag,
   Hand,
@@ -33,6 +34,8 @@ import {
 } from '@astra/vision-engine';
 import {
   AnatomyLabEngine,
+  CabgBypassEngine,
+  CoronaryMappingEngine,
   DeformableTissueEngine,
   ForeignBodyExtractionEngine,
   IncisionPrecisionEngine,
@@ -47,6 +50,8 @@ import {
   solveFulcrumIK,
   stepFulcrumJoints,
   type AnatomyLabState,
+  type CabgBypassState,
+  type CoronaryMappingState,
   type DeformableTissueModuleState,
   type ForeignBodyState,
   type FulcrumJointState,
@@ -63,6 +68,7 @@ import { useSimulatorShortcuts } from '../hooks/useSimulatorShortcuts';
 import { surgicalAudio } from '../services/surgicalAudio';
 import { HandOverlayCanvas } from '../components/vision/HandOverlayCanvas';
 import { GestureGuideModal } from '../components/simulator/GestureGuideModal';
+import { CardiacMonitorHUD } from '../components/simulator/CardiacMonitorHUD';
 import { PickPlaceScene3D } from '../components/simulator/modules/PickPlaceScene3D';
 import { PegTransferScene3D } from '../components/simulator/modules/PegTransferScene3D';
 import { IncisionScene3D } from '../components/simulator/modules/IncisionScene3D';
@@ -70,6 +76,8 @@ import { AnatomyLabScene3D } from '../components/simulator/modules/AnatomyLabSce
 import { DeformableTissueScene3D } from '../components/simulator/modules/DeformableTissueScene3D';
 import { ForeignBodyScene3D } from '../components/simulator/modules/ForeignBodyScene3D';
 import { NeedleManipulationScene3D } from '../components/simulator/modules/NeedleManipulationScene3D';
+import { CabgBypassScene3D } from '../components/simulator/modules/CabgBypassScene3D';
+import { CoronaryMappingScene3D } from '../components/simulator/modules/CoronaryMappingScene3D';
 import { useAstraStore } from '../store/useAstraStore';
 
 const INSTRUMENT_TRAY: Array<{ type: SurgicalInstrumentType; label: string }> = [
@@ -143,7 +151,7 @@ export function SimulatorPage() {
   const mod = getModuleById(moduleId);
   const mode = (searchParams.get('mode') as TrainingMode) || 'guided';
 
-  const { calibration, recordCompletedReport } = useAstraStore();
+  const { calibration, setCalibration, recordCompletedReport } = useAstraStore();
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const [displayMode, setDisplayMode] = useState<'full3d' | 'overlay'>('full3d');
@@ -193,6 +201,8 @@ export function SimulatorPage() {
   const deformableRef = useRef(new DeformableTissueEngine(sofaAdapterRef.current));
   const foreignBodyRef = useRef(new ForeignBodyExtractionEngine());
   const needleRef = useRef(new NeedleManipulationEngine());
+  const cabgRef = useRef(new CabgBypassEngine());
+  const coronaryRef = useRef(new CoronaryMappingEngine());
   const prevAudioSnapRef = useRef({ completed: 0, errors: 0, complete: false });
 
   const leftJointsRef = useRef<FulcrumJointState>(createNeutralFulcrumJoints('left'));
@@ -204,11 +214,11 @@ export function SimulatorPage() {
         ? 4
         : moduleId === 'lap-peg-transfer'
           ? 6
-          : moduleId === 'gen-incision-precision'
+          : moduleId === 'gen-incision-precision' || moduleId === 'cardio-cabg-anastomosis'
             ? 10
-            : moduleId === 'cardio-anatomy-lab'
-              ? 5
-              : moduleId === 'basic-needle-manipulation'
+            : moduleId === 'cardio-vessel-id'
+              ? 8
+              : moduleId === 'cardio-anatomy-lab' || moduleId === 'basic-needle-manipulation'
                 ? 5
                 : 3;
 
@@ -255,6 +265,10 @@ export function SimulatorPage() {
   const [needleState, setNeedleState] = useState<NeedleManipulationState>(() =>
     needleRef.current.getState()
   );
+  const [cabgState, setCabgState] = useState<CabgBypassState>(() => cabgRef.current.getState());
+  const [coronaryState, setCoronaryState] = useState<CoronaryMappingState>(() =>
+    coronaryRef.current.getState()
+  );
 
   const [hudStats, setHudStats] = useState({
     elapsedSec: 0,
@@ -283,10 +297,44 @@ export function SimulatorPage() {
     }
   }, [displayMode, inputMode, telemetry.cameraStatus, streamRef]);
 
-  // Sync calibration & instrument selection into vision pipeline
+  // Sync calibration, aspect ratio & instrument selection into vision pipeline
   useEffect(() => {
     pipelineRef.current.setCalibration(calibration);
   }, [calibration]);
+
+  useEffect(() => {
+    pipelineRef.current.setAspectRatio(telemetry.videoAspect);
+  }, [telemetry.videoAspect]);
+
+  // One-click Re-Center Hands directly inside the Operating Room
+  const handleQuickRecenter = useCallback(() => {
+    const raw = pipelineRef.current.extractRawFeatures(latestRef.current.detections, performance.now());
+    if (!raw.left && !raw.right) return;
+    const updated = {
+      ...calibration,
+      calibratedAt: new Date().toISOString(),
+      hands: {
+        left: raw.left
+          ? {
+              ...calibration.hands.left,
+              homePalm: { ...raw.left.palmCenter },
+              neutralScale: raw.left.apparentScale,
+              neutralFrame: raw.left.palmFrame,
+            }
+          : calibration.hands.left,
+        right: raw.right
+          ? {
+              ...calibration.hands.right,
+              homePalm: { ...raw.right.palmCenter },
+              neutralScale: raw.right.apparentScale,
+              neutralFrame: raw.right.palmFrame,
+            }
+          : calibration.hands.right,
+      },
+    };
+    setCalibration(updated);
+    surgicalAudio.playObjectiveChime();
+  }, [calibration, latestRef, setCalibration]);
 
   useEffect(() => {
     pipelineRef.current.setInstrument('left', activeInstrument);
@@ -304,6 +352,8 @@ export function SimulatorPage() {
     deformableRef.current.reset();
     foreignBodyRef.current.reset();
     needleRef.current.reset();
+    cabgRef.current.reset();
+    coronaryRef.current.reset();
     prevAudioSnapRef.current = { completed: 0, errors: 0, complete: false };
     leftJointsRef.current = createNeutralFulcrumJoints('left');
     rightJointsRef.current = createNeutralFulcrumJoints('right');
@@ -315,6 +365,8 @@ export function SimulatorPage() {
     setDeformState(deformableRef.current.getState());
     setForeignState(foreignBodyRef.current.getState());
     setNeedleState(needleRef.current.getState());
+    setCabgState(cabgRef.current.getState());
+    setCoronaryState(coronaryRef.current.getState());
     setPaused(false);
   }, [createRecorder, mode]);
 
@@ -449,20 +501,33 @@ export function SimulatorPage() {
               }),
             ];
 
-      // 2. Gather module-specific hover candidates
-      const prevLeftPos = handsRef.current.left.worldPosition;
-      const prevRightPos = handsRef.current.right.worldPosition;
+      // 2. Gather module-specific hover candidates using intuitive tabletop coordinates
+      const toTabletop = (h: HandInteractionSnapshot, minY = 0.024): HandInteractionSnapshot => ({
+        ...h,
+        worldPosition: {
+          x: Math.max(-0.36, Math.min(0.36, h.worldPosition.x * 0.85)),
+          y: Math.max(
+            minY,
+            Math.min(0.18, (h.heldObjectId ? 0.085 : 0.036) + h.relativeDepth * 0.075)
+          ),
+          z: Math.max(-0.22, Math.min(0.22, -h.worldPosition.y * 0.72)),
+        },
+      });
+
+      const prevLeftTable = toTabletop(handsRef.current.left, moduleId === 'trauma-foreign-body' ? -0.03 : 0.024).worldPosition;
+      const prevRightTable = toTabletop(handsRef.current.right, moduleId === 'trauma-foreign-body' ? -0.03 : 0.024).worldPosition;
+
       const leftCandidates =
         moduleId === 'basic-pick-place'
-          ? pickPlaceRef.current.getHoverCandidates(prevLeftPos, 'left')
+          ? pickPlaceRef.current.getHoverCandidates(prevLeftTable, 'left')
           : moduleId === 'trauma-foreign-body'
-            ? foreignBodyRef.current.getHoverCandidates(prevLeftPos, 'left')
+            ? foreignBodyRef.current.getHoverCandidates(prevLeftTable, 'left')
             : [];
       const rightCandidates =
         moduleId === 'basic-pick-place'
-          ? pickPlaceRef.current.getHoverCandidates(prevRightPos, 'right')
+          ? pickPlaceRef.current.getHoverCandidates(prevRightTable, 'right')
           : moduleId === 'trauma-foreign-body'
-            ? foreignBodyRef.current.getHoverCandidates(prevRightPos, 'right')
+            ? foreignBodyRef.current.getHoverCandidates(prevRightTable, 'right')
             : [];
 
       // 3. Process through DualHandVisionPipeline (filters + 8-state grab machine)
@@ -497,7 +562,11 @@ export function SimulatorPage() {
       let message = '';
 
       if (moduleId === 'basic-pick-place') {
-        const nextPick = pickPlaceRef.current.step(frame.left, frame.right, nowMs, recorderRef.current);
+        const lTab = toTabletop(frame.left, 0.024);
+        const rTab = toTabletop(frame.right, 0.024);
+        frame.left = lTab;
+        frame.right = rTab;
+        const nextPick = pickPlaceRef.current.step(lTab, rTab, nowMs, recorderRef.current);
         setPickState(nextPick);
         completed = nextPick.completedCount;
         total = nextPick.totalCount;
@@ -591,7 +660,11 @@ export function SimulatorPage() {
         complete = nextDef.complete;
         message = nextDef.statusMessage;
       } else if (moduleId === 'trauma-foreign-body') {
-        const nextFor = foreignBodyRef.current.step(frame.left, frame.right, nowMs, recorderRef.current);
+        const lTab = toTabletop(frame.left, -0.03);
+        const rTab = toTabletop(frame.right, -0.03);
+        frame.left = lTab;
+        frame.right = rTab;
+        const nextFor = foreignBodyRef.current.step(lTab, rTab, nowMs, recorderRef.current);
         setForeignState(nextFor);
         completed = nextFor.extractedCount;
         total = nextFor.totalCount;
@@ -614,6 +687,30 @@ export function SimulatorPage() {
         total = nextNeedle.totalBites;
         complete = nextNeedle.complete;
         message = nextNeedle.statusMessage;
+      } else if (moduleId === 'cardio-cabg-anastomosis') {
+        const dominant = frame.right.confidence >= frame.left.confidence ? frame.right : frame.left;
+        const mapped: HandInteractionSnapshot = {
+          ...dominant,
+          worldPosition: {
+            x: Math.max(-0.22, Math.min(0.22, dominant.worldPosition.x * 0.65)),
+            y: Math.max(0.024, Math.min(0.14, 0.04 + dominant.relativeDepth * 0.055)),
+            z: Math.max(-0.18, Math.min(0.18, -dominant.worldPosition.y * 0.65)),
+          },
+        };
+        const nextCabg = cabgRef.current.step(mapped, nowMs, recorderRef.current);
+        setCabgState(nextCabg);
+        frame.right = mapped;
+        completed = nextCabg.completedSteps;
+        total = nextCabg.totalSteps;
+        complete = nextCabg.complete;
+        message = nextCabg.statusMessage;
+      } else if (moduleId === 'cardio-vessel-id') {
+        const st = coronaryRef.current.getState();
+        setCoronaryState(st);
+        completed = st.identifiedIds.length;
+        total = st.landmarks.length;
+        complete = st.complete;
+        message = st.statusMessage;
       }
 
       // 5. Record deterministic kinematics & 10 Hz replay sample
@@ -708,8 +805,8 @@ export function SimulatorPage() {
 
   const cameraPreset = useMemo<[number, number, number]>(() => {
     if (moduleId === 'lap-peg-transfer') return [0, 0.34, 0.38];
-    if (moduleId === 'gen-incision-precision') return [0, 0.42, 0.36];
-    if (moduleId === 'cardio-anatomy-lab') return [0, 0.14, 0.72];
+    if (moduleId === 'gen-incision-precision' || moduleId === 'cardio-cabg-anastomosis') return [0, 0.4, 0.34];
+    if (moduleId === 'cardio-anatomy-lab' || moduleId === 'cardio-vessel-id') return [0, 0.14, 0.78];
     if (moduleId === 'neuro-deformable-tissue') return [0, 0.42, 0.48];
     return [0, 0.44, 0.44];
   }, [moduleId]);
@@ -827,6 +924,15 @@ export function SimulatorPage() {
             title="Restart Module"
           >
             <RotateCcw className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleQuickRecenter}
+            className="hidden items-center gap-1 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1.5 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/20 lg:inline-flex"
+            title="Re-center your current hand position as home zero instantly"
+          >
+            <Crosshair className="h-3.5 w-3.5" /> Re-Center
           </button>
 
           <Link
@@ -955,7 +1061,114 @@ export function SimulatorPage() {
             />
           )}
 
-          {moduleId === 'neuro-deformable-tissue' && (
+          {moduleId === 'cardio-cabg-anastomosis' && (
+          <div className="absolute top-14 left-4 z-20 space-y-3">
+            <CardiacMonitorHUD
+              bpm={cabgState.bpm}
+              perfusionPct={cabgState.perfusionPct}
+              stabilized={cabgState.stabilized}
+              arrhythmiaFlash={cabgState.arrhythmiaFlash}
+              stageLabel={`CABG Stage ${Math.min(4, cabgState.stageIndex + 1)}/4: ${cabgState.stage.toUpperCase()}`}
+            />
+            <div className="astra-glass w-72 rounded-2xl p-3.5 text-xs">
+              <p className="font-mono-tech text-[10px] uppercase tracking-widest text-rose-300">
+                Off-Pump LIMA-to-LAD Checklist
+              </p>
+              <div className="mt-2 space-y-1.5">
+                {[
+                  { label: '1. Epicardial Stabilizer Lock', done: cabgState.stabilized },
+                  { label: '2. Proximal & Distal Micro-Clamps', done: cabgState.clamps.every((c) => c.completed) },
+                  { label: '3. Longitudinal LAD Arteriotomy', done: cabgState.arteriotomyPoints.every((a) => a.completed) },
+                  { label: '4. 4-Stitch LIMA Anastomosis', done: cabgState.suturePoints.every((s) => s.completed) },
+                ].map((step) => (
+                  <div
+                    key={step.label}
+                    className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 font-mono-tech text-[11px] ${
+                      step.done
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : 'bg-slate-950/70 text-slate-400'
+                    }`}
+                  >
+                    <span>{step.label}</span>
+                    <span>{step.done ? '✓' : '…'}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {moduleId === 'cardio-vessel-id' && (
+          <div className="absolute top-14 left-4 z-20 space-y-3">
+            <CardiacMonitorHUD
+              bpm={coronaryState.bpm}
+              perfusionPct={88}
+              stageLabel={`Mapped ${coronaryState.identifiedIds.length}/${coronaryState.landmarks.length} Cardiac Landmarks`}
+            />
+            <div className="astra-glass w-72 rounded-2xl p-3.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-mono-tech text-[10px] uppercase text-cyan-300">
+                  Cardiac View Controls
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    coronaryRef.current.setXrayMode(!coronaryState.xrayMode);
+                    setCoronaryState(coronaryRef.current.getState());
+                  }}
+                  className={`rounded-full border px-2.5 py-0.5 font-mono-tech text-[10px] ${
+                    coronaryState.xrayMode
+                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                      : 'border-slate-700 bg-slate-900 text-slate-300'
+                  }`}
+                >
+                  {coronaryState.xrayMode ? 'X-Ray Valves: ON' : 'X-Ray Valves: OFF'}
+                </button>
+              </div>
+              <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                {[
+                  { bpm: 72, label: '72 BPM' },
+                  { bpm: 95, label: '95 BPM' },
+                  { bpm: 0, label: 'Arrest 0' },
+                ].map((preset) => (
+                  <button
+                    key={preset.bpm}
+                    type="button"
+                    onClick={() => {
+                      coronaryRef.current.setBpm(preset.bpm);
+                      setCoronaryState(coronaryRef.current.getState());
+                    }}
+                    className={`rounded-lg border py-1 font-mono-tech text-[10px] ${
+                      coronaryState.bpm === preset.bpm
+                        ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
+                        : 'border-slate-800 bg-slate-950/60 text-slate-400'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              {(() => {
+                const cur = coronaryState.landmarks.find(
+                  (l) => l.id === (coronaryState.activeTargetId ?? coronaryState.selectedId)
+                );
+                if (!cur) return null;
+                return (
+                  <div className="mt-3 border-t border-slate-800 pt-2.5">
+                    <span className="font-mono-tech text-[10px] uppercase text-amber-300">
+                      Active Target Vessel
+                    </span>
+                    <h3 className="font-display text-sm font-bold text-white">{cur.name}</h3>
+                    <p className="mt-1 text-[11px] text-slate-300">{cur.territory}</p>
+                    <p className="mt-1 text-[11px] text-cyan-300/90">{cur.clinicalSignificance}</p>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        )}
+
+        {moduleId === 'neuro-deformable-tissue' && (
             <DeformableTissueScene3D
               state={deformState}
               leftHand={hands.left}
@@ -978,6 +1191,31 @@ export function SimulatorPage() {
               state={needleState}
               dominantHand={hands.right}
               mode={mode}
+            />
+          )}
+
+          {moduleId === 'cardio-cabg-anastomosis' && (
+            <CabgBypassScene3D
+              state={cabgState}
+              dominantHand={hands.right}
+              mode={mode}
+            />
+          )}
+
+          {moduleId === 'cardio-vessel-id' && (
+            <CoronaryMappingScene3D
+              state={coronaryState}
+              leftHand={hands.left}
+              rightHand={hands.right}
+              mode={mode}
+              onSelectLandmark={(id) => {
+                const next = coronaryRef.current.selectLandmark(id, performance.now(), recorderRef.current);
+                setCoronaryState(next);
+              }}
+              onHoverLandmark={(id) => {
+                coronaryRef.current.setHovered(id);
+                setCoronaryState(coronaryRef.current.getState());
+              }}
             />
           )}
         </Canvas>
@@ -1128,6 +1366,113 @@ export function SimulatorPage() {
           </div>
         )}
 
+        {moduleId === 'cardio-cabg-anastomosis' && (
+          <div className="absolute top-14 left-4 z-20 space-y-3">
+            <CardiacMonitorHUD
+              bpm={cabgState.bpm}
+              perfusionPct={cabgState.perfusionPct}
+              stabilized={cabgState.stabilized}
+              arrhythmiaFlash={cabgState.arrhythmiaFlash}
+              stageLabel={`CABG Stage ${Math.min(4, cabgState.stageIndex + 1)}/4: ${cabgState.stage.toUpperCase()}`}
+            />
+            <div className="astra-glass w-72 rounded-2xl p-3.5 text-xs">
+              <p className="font-mono-tech text-[10px] uppercase tracking-widest text-rose-300">
+                Off-Pump LIMA-to-LAD Checklist
+              </p>
+              <div className="mt-2 space-y-1.5">
+                {[
+                  { label: '1. Epicardial Stabilizer Lock', done: cabgState.stabilized },
+                  { label: '2. Proximal & Distal Micro-Clamps', done: cabgState.clamps.every((c) => c.completed) },
+                  { label: '3. Longitudinal LAD Arteriotomy', done: cabgState.arteriotomyPoints.every((a) => a.completed) },
+                  { label: '4. 4-Stitch LIMA Anastomosis', done: cabgState.suturePoints.every((s) => s.completed) },
+                ].map((step) => (
+                  <div
+                    key={step.label}
+                    className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 font-mono-tech text-[11px] ${
+                      step.done
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : 'bg-slate-950/70 text-slate-400'
+                    }`}
+                  >
+                    <span>{step.label}</span>
+                    <span>{step.done ? '✓' : '…'}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {moduleId === 'cardio-vessel-id' && (
+          <div className="absolute top-14 left-4 z-20 space-y-3">
+            <CardiacMonitorHUD
+              bpm={coronaryState.bpm}
+              perfusionPct={88}
+              stageLabel={`Mapped ${coronaryState.identifiedIds.length}/${coronaryState.landmarks.length} Cardiac Landmarks`}
+            />
+            <div className="astra-glass w-72 rounded-2xl p-3.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-mono-tech text-[10px] uppercase text-cyan-300">
+                  Cardiac View Controls
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    coronaryRef.current.setXrayMode(!coronaryState.xrayMode);
+                    setCoronaryState(coronaryRef.current.getState());
+                  }}
+                  className={`rounded-full border px-2.5 py-0.5 font-mono-tech text-[10px] ${
+                    coronaryState.xrayMode
+                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                      : 'border-slate-700 bg-slate-900 text-slate-300'
+                  }`}
+                >
+                  {coronaryState.xrayMode ? 'X-Ray Valves: ON' : 'X-Ray Valves: OFF'}
+                </button>
+              </div>
+              <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                {[
+                  { bpm: 72, label: '72 BPM' },
+                  { bpm: 95, label: '95 BPM' },
+                  { bpm: 0, label: 'Arrest 0' },
+                ].map((preset) => (
+                  <button
+                    key={preset.bpm}
+                    type="button"
+                    onClick={() => {
+                      coronaryRef.current.setBpm(preset.bpm);
+                      setCoronaryState(coronaryRef.current.getState());
+                    }}
+                    className={`rounded-lg border py-1 font-mono-tech text-[10px] ${
+                      coronaryState.bpm === preset.bpm
+                        ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
+                        : 'border-slate-800 bg-slate-950/60 text-slate-400'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              {(() => {
+                const cur = coronaryState.landmarks.find(
+                  (l) => l.id === (coronaryState.activeTargetId ?? coronaryState.selectedId)
+                );
+                if (!cur) return null;
+                return (
+                  <div className="mt-3 border-t border-slate-800 pt-2.5">
+                    <span className="font-mono-tech text-[10px] uppercase text-amber-300">
+                      Active Target Vessel
+                    </span>
+                    <h3 className="font-display text-sm font-bold text-white">{cur.name}</h3>
+                    <p className="mt-1 text-[11px] text-slate-300">{cur.territory}</p>
+                    <p className="mt-1 text-[11px] text-cyan-300/90">{cur.clinicalSignificance}</p>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        )}
+
         {moduleId === 'neuro-deformable-tissue' && (
           <div className="astra-glass absolute top-14 left-4 z-20 w-72 rounded-2xl p-4 text-xs">
             <div className="flex items-center justify-between">
@@ -1190,13 +1535,16 @@ export function SimulatorPage() {
               L:{hands.left.state.slice(0, 4)} · R:{hands.right.state.slice(0, 4)}
             </span>
           </div>
-          <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-slate-800 bg-[#03060d]">
+          <div
+            className="relative w-full overflow-hidden rounded-xl border border-slate-800 bg-[#03060d]"
+            style={{ aspectRatio: `${telemetry.videoAspect}` }}
+          >
             {displayMode === 'full3d' && inputMode === 'webcam' && (
               <video
                 ref={pipVideoRef}
                 playsInline
                 muted
-                className="h-full w-full -scale-x-100 object-cover opacity-65"
+                className="h-full w-full -scale-x-100 object-fill opacity-75"
               />
             )}
             <div className="absolute inset-0">
