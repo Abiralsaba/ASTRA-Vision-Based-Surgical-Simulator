@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
+import { Html, Line } from '@react-three/drei';
 import * as THREE from 'three';
 import type { HandInteractionSnapshot } from '@astra/vision-engine';
 import type { CoronaryMappingState, TrainingMode } from '@astra/simulation-engine';
@@ -17,8 +17,9 @@ interface Props {
 
 /**
  * Flagship Real Heart Operation #2:
- * Interactive Beating-Heart Coronary & Great Vessel Mapping Drill.
- * Left hand orbits/zooms the full sculpted 3D heart hands-free; right hand probes & tags vessels.
+ * Interactive Beating-Heart Coronary & Great Vessel Mapping Drill powered by the real HuBMAP 3D heart.
+ * Left hand orbits/zooms the full heart hands-free; right hand projects a monocular-friendly laser probe
+ * onto the front-facing hemisphere to tag coronary & great-vessel landmarks reliably at neutral distance.
  */
 export function CoronaryMappingScene3D({
   state,
@@ -30,6 +31,11 @@ export function CoronaryMappingScene3D({
 }: Props) {
   const heartAnchorRef = useRef<THREE.Group>(null);
   const lastPinchRef = useRef(false);
+  const hoveredWorldRef = useRef<[number, number, number] | null>(null);
+
+  const probeX = Math.max(-0.34, Math.min(0.34, rightHand.worldPosition.x * 0.72));
+  const probeY = Math.max(-0.32, Math.min(0.34, rightHand.worldPosition.y * 0.88));
+  const probeZ = Math.max(0.08, Math.min(0.32, 0.21 + rightHand.relativeDepth * 0.08));
 
   useFrame((_, delta) => {
     if (!heartAnchorRef.current) return;
@@ -47,29 +53,31 @@ export function CoronaryMappingScene3D({
         (targetScale - heartAnchorRef.current.scale.x) * Math.min(1, delta * 5);
       heartAnchorRef.current.scale.setScalar(Math.max(0.7, Math.min(1.45, s)));
     } else {
-      heartAnchorRef.current.rotation.y += delta * 0.2;
+      heartAnchorRef.current.rotation.y += delta * 0.18;
     }
 
-    if (!rightHand.isFrozen) {
-      const tip = new THREE.Vector3(
-        rightHand.worldPosition.x,
-        rightHand.worldPosition.y,
-        rightHand.worldPosition.z
-      );
+    if (!rightHand.isFrozen && rightHand.confidence > 0.45) {
       let closestId: string | null = null;
-      let closestDist = 0.115;
+      let closestScore = 0.085;
+      let closestPt: [number, number, number] | null = null;
       const wp = new THREE.Vector3();
 
       for (const lm of state.landmarks) {
         wp.set(lm.position.x, lm.position.y, lm.position.z);
         heartAnchorRef.current.localToWorld(wp);
-        const d = wp.distanceTo(tip);
-        if (d < closestDist) {
-          closestDist = d;
+
+        // Screen-aligned XY targeting with anterior hemisphere preference for intuitive monocular aiming
+        const xyDist = Math.hypot(wp.x - probeX, wp.y - probeY);
+        const frontFacing = wp.z >= -0.08;
+        const score = frontFacing ? xyDist : xyDist + 0.09;
+        if (score < closestScore) {
+          closestScore = score;
           closestId = lm.id;
+          closestPt = [wp.x, wp.y, wp.z];
         }
       }
 
+      hoveredWorldRef.current = closestPt;
       if (closestId !== state.hoveredId) {
         onHoverLandmark(closestId);
       }
@@ -79,18 +87,20 @@ export function CoronaryMappingScene3D({
         onSelectLandmark(closestId);
       }
       lastPinchRef.current = pinchingNow;
+    } else {
+      hoveredWorldRef.current = null;
     }
   });
 
   return (
     <group>
       {/* Surgical Cardiac Pedestal Halo */}
-      <mesh position={[0, -0.32, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[0, -0.34, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[0.25, 0.275, 56]} />
         <meshBasicMaterial color="#F43F5E" transparent opacity={0.35} />
       </mesh>
 
-      <group ref={heartAnchorRef} position={[0, -0.03, 0]}>
+      <group ref={heartAnchorRef} position={[0, -0.01, 0]}>
         <AnatomicalHeart3D
           visualStyle="clinical"
           xrayMode={state.xrayMode}
@@ -99,7 +109,7 @@ export function CoronaryMappingScene3D({
           scale={1.0}
         />
 
-        {/* Interactive Coronary & Great Vessel Landmark Pins */}
+        {/* Interactive Coronary & Great Vessel Landmark Pins aligned to HuBMAP surface */}
         {state.landmarks.map((lm) => {
           const identified = state.identifiedIds.includes(lm.id);
           const hovered = state.hoveredId === lm.id;
@@ -118,11 +128,11 @@ export function CoronaryMappingScene3D({
                 onPointerOver={() => onHoverLandmark(lm.id)}
                 onPointerOut={() => onHoverLandmark(null)}
               >
-                <sphereGeometry args={[hovered || isTarget ? 0.02 : 0.014, 18, 18]} />
+                <sphereGeometry args={[hovered || isTarget ? 0.02 : 0.013, 18, 18]} />
                 <meshStandardMaterial
                   color={identified ? '#10B981' : hovered ? '#F59E0B' : lm.color}
                   emissive={identified ? '#10B981' : hovered ? '#F59E0B' : lm.color}
-                  emissiveIntensity={hovered || isTarget ? 2.0 : 0.9}
+                  emissiveIntensity={hovered || isTarget ? 2.1 : 0.95}
                 />
               </mesh>
               {showLabel && (
@@ -146,15 +156,25 @@ export function CoronaryMappingScene3D({
         })}
       </group>
 
-      {/* Right Hand Virtual Cardiac Laser Probe */}
-      <mesh position={[rightHand.worldPosition.x, rightHand.worldPosition.y, rightHand.worldPosition.z]}>
+      {/* Right Hand Virtual Cardiac Laser Probe + Targeting Lock Beam */}
+      <mesh position={[probeX, probeY, probeZ]}>
         <sphereGeometry args={[0.012, 16, 16]} />
         <meshStandardMaterial
           color={rightHand.instrumentActionActive ? '#10B981' : '#00E5FF'}
           emissive={rightHand.instrumentActionActive ? '#10B981' : '#00E5FF'}
-          emissiveIntensity={1.6}
+          emissiveIntensity={1.7}
         />
       </mesh>
+      {hoveredWorldRef.current && (
+        <Line
+          points={[
+            [probeX, probeY, probeZ],
+            hoveredWorldRef.current,
+          ]}
+          color={rightHand.instrumentActionActive ? '#10B981' : '#F59E0B'}
+          lineWidth={2}
+        />
+      )}
     </group>
   );
 }

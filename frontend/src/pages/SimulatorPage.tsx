@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Environment } from '@react-three/drei';
+import { LocalStudioEnvironment } from '../components/three/LocalStudioEnvironment';
 import {
   AlertTriangle,
   Camera,
@@ -340,6 +340,13 @@ export function SimulatorPage() {
     pipelineRef.current.setInstrument('left', activeInstrument);
     pipelineRef.current.setInstrument('right', activeInstrument);
   }, [activeInstrument]);
+
+  // Hands-free surgical instrument auto-switch across the 4 Off-Pump CABG stages
+  useEffect(() => {
+    if (moduleId === 'cardio-cabg-anastomosis') {
+      setActiveInstrument(cabgState.recommendedInstrument);
+    }
+  }, [moduleId, cabgState.recommendedInstrument]);
 
   // Reset cleanly whenever moduleId or mode changes
   const handleRestart = useCallback(() => {
@@ -816,7 +823,7 @@ export function SimulatorPage() {
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#050811] pt-20 text-center">
         <h1 className="font-display text-2xl font-bold text-white">Module Unavailable</h1>
         <p className="mt-2 text-sm text-slate-400">
-          Select one of the 5 playable surgical modules from the Simulation Library.
+          Select one of the 9 playable surgical modules from the Simulation Library.
         </p>
         <Link to="/library" className="mt-4 rounded-full bg-cyan-500 px-5 py-2 text-xs font-semibold text-slate-950">
           Return to Simulation Library
@@ -1016,7 +1023,7 @@ export function SimulatorPage() {
           <directionalLight position={[1.5, 2.8, 2.2]} intensity={2.2} castShadow />
           <directionalLight position={[-1.8, 1.4, -1.2]} intensity={0.8} color="#38bdf8" />
           <pointLight position={[0, 0.8, 0.4]} intensity={0.9} color="#e0f2fe" />
-          <Environment preset="studio" environmentIntensity={0.38} />
+          <LocalStudioEnvironment intensity={0.72} />
 
           <SimFrameDriver paused={paused} onTick={onSimulationTick} />
 
@@ -1061,114 +1068,7 @@ export function SimulatorPage() {
             />
           )}
 
-          {moduleId === 'cardio-cabg-anastomosis' && (
-          <div className="absolute top-14 left-4 z-20 space-y-3">
-            <CardiacMonitorHUD
-              bpm={cabgState.bpm}
-              perfusionPct={cabgState.perfusionPct}
-              stabilized={cabgState.stabilized}
-              arrhythmiaFlash={cabgState.arrhythmiaFlash}
-              stageLabel={`CABG Stage ${Math.min(4, cabgState.stageIndex + 1)}/4: ${cabgState.stage.toUpperCase()}`}
-            />
-            <div className="astra-glass w-72 rounded-2xl p-3.5 text-xs">
-              <p className="font-mono-tech text-[10px] uppercase tracking-widest text-rose-300">
-                Off-Pump LIMA-to-LAD Checklist
-              </p>
-              <div className="mt-2 space-y-1.5">
-                {[
-                  { label: '1. Epicardial Stabilizer Lock', done: cabgState.stabilized },
-                  { label: '2. Proximal & Distal Micro-Clamps', done: cabgState.clamps.every((c) => c.completed) },
-                  { label: '3. Longitudinal LAD Arteriotomy', done: cabgState.arteriotomyPoints.every((a) => a.completed) },
-                  { label: '4. 4-Stitch LIMA Anastomosis', done: cabgState.suturePoints.every((s) => s.completed) },
-                ].map((step) => (
-                  <div
-                    key={step.label}
-                    className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 font-mono-tech text-[11px] ${
-                      step.done
-                        ? 'bg-emerald-500/15 text-emerald-300'
-                        : 'bg-slate-950/70 text-slate-400'
-                    }`}
-                  >
-                    <span>{step.label}</span>
-                    <span>{step.done ? '✓' : '…'}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {moduleId === 'cardio-vessel-id' && (
-          <div className="absolute top-14 left-4 z-20 space-y-3">
-            <CardiacMonitorHUD
-              bpm={coronaryState.bpm}
-              perfusionPct={88}
-              stageLabel={`Mapped ${coronaryState.identifiedIds.length}/${coronaryState.landmarks.length} Cardiac Landmarks`}
-            />
-            <div className="astra-glass w-72 rounded-2xl p-3.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-mono-tech text-[10px] uppercase text-cyan-300">
-                  Cardiac View Controls
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    coronaryRef.current.setXrayMode(!coronaryState.xrayMode);
-                    setCoronaryState(coronaryRef.current.getState());
-                  }}
-                  className={`rounded-full border px-2.5 py-0.5 font-mono-tech text-[10px] ${
-                    coronaryState.xrayMode
-                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                      : 'border-slate-700 bg-slate-900 text-slate-300'
-                  }`}
-                >
-                  {coronaryState.xrayMode ? 'X-Ray Valves: ON' : 'X-Ray Valves: OFF'}
-                </button>
-              </div>
-              <div className="mt-2.5 grid grid-cols-3 gap-1.5">
-                {[
-                  { bpm: 72, label: '72 BPM' },
-                  { bpm: 95, label: '95 BPM' },
-                  { bpm: 0, label: 'Arrest 0' },
-                ].map((preset) => (
-                  <button
-                    key={preset.bpm}
-                    type="button"
-                    onClick={() => {
-                      coronaryRef.current.setBpm(preset.bpm);
-                      setCoronaryState(coronaryRef.current.getState());
-                    }}
-                    className={`rounded-lg border py-1 font-mono-tech text-[10px] ${
-                      coronaryState.bpm === preset.bpm
-                        ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
-                        : 'border-slate-800 bg-slate-950/60 text-slate-400'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-              {(() => {
-                const cur = coronaryState.landmarks.find(
-                  (l) => l.id === (coronaryState.activeTargetId ?? coronaryState.selectedId)
-                );
-                if (!cur) return null;
-                return (
-                  <div className="mt-3 border-t border-slate-800 pt-2.5">
-                    <span className="font-mono-tech text-[10px] uppercase text-amber-300">
-                      Active Target Vessel
-                    </span>
-                    <h3 className="font-display text-sm font-bold text-white">{cur.name}</h3>
-                    <p className="mt-1 text-[11px] text-slate-300">{cur.territory}</p>
-                    <p className="mt-1 text-[11px] text-cyan-300/90">{cur.clinicalSignificance}</p>
-                  </div>
-                );
-              })()}
-            </div>
-          </div>
-        )}
-
-        {moduleId === 'neuro-deformable-tissue' && (
+          {moduleId === 'neuro-deformable-tissue' && (
             <DeformableTissueScene3D
               state={deformState}
               leftHand={hands.left}
@@ -1553,6 +1453,7 @@ export function SimulatorPage() {
                 rightLandmarks={overlayLandmarks.right}
                 leftPinching={hands.left.instrumentActionActive}
                 rightPinching={hands.right.instrumentActionActive}
+                aspectRatio={telemetry.videoAspect}
               />
             </div>
           </div>

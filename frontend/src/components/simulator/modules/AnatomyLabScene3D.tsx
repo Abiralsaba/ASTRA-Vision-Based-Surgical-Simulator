@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
+import { Html, Line } from '@react-three/drei';
 import * as THREE from 'three';
 import type { HandInteractionSnapshot } from '@astra/vision-engine';
 import type { AnatomyLabState, OrganAssemblyId, TrainingMode } from '@astra/simulation-engine';
@@ -18,8 +18,8 @@ interface Props {
 function OrganGeometry({ organ }: { organ: OrganAssemblyId }) {
   if (organ === 'heart') {
     return (
-      <group position={[0, -0.05, 0]}>
-        <AnatomicalHeart3D visualStyle="clinical" bpm={72} showStenosis scale={0.95} />
+      <group position={[0, 0, 0]}>
+        <AnatomicalHeart3D visualStyle="clinical" bpm={72} showStenosis scale={0.96} />
       </group>
     );
   }
@@ -104,6 +104,11 @@ export function AnatomyLabScene3D({
 }: Props) {
   const groupRef = useRef<THREE.Group>(null);
   const lastRightPinchRef = useRef(false);
+  const hoveredWorldRef = useRef<[number, number, number] | null>(null);
+
+  const probeX = Math.max(-0.34, Math.min(0.34, rightHand.worldPosition.x * 0.72));
+  const probeY = Math.max(-0.32, Math.min(0.34, rightHand.worldPosition.y * 0.88));
+  const probeZ = Math.max(0.08, Math.min(0.32, 0.21 + rightHand.relativeDepth * 0.08));
 
   useFrame((r3fState, delta) => {
     if (!groupRef.current) return;
@@ -128,27 +133,27 @@ export function AnatomyLabScene3D({
       groupRef.current.position.y = 0.04 + (beat - 1) * 0.08;
     }
 
-    // Check right-hand probe proximity against transformed landmark positions
-    if (!rightHand.isFrozen) {
-      const tip = new THREE.Vector3(
-        rightHand.worldPosition.x,
-        rightHand.worldPosition.y,
-        rightHand.worldPosition.z
-      );
+    // Check right-hand laser probe proximity using screen-plane XY + anterior hemisphere preference
+    if (!rightHand.isFrozen && rightHand.confidence > 0.45) {
       let closestId: string | null = null;
-      let closestDist = 0.11;
+      let closestScore = 0.085;
+      let closestPt: [number, number, number] | null = null;
       const worldPt = new THREE.Vector3();
 
       for (const s of state.structures) {
         worldPt.set(s.position.x, s.position.y, s.position.z);
         groupRef.current.localToWorld(worldPt);
-        const d = worldPt.distanceTo(tip);
-        if (d < closestDist) {
-          closestDist = d;
+        const xyDist = Math.hypot(worldPt.x - probeX, worldPt.y - probeY);
+        const frontFacing = worldPt.z >= -0.08;
+        const score = frontFacing ? xyDist : xyDist + 0.09;
+        if (score < closestScore) {
+          closestScore = score;
           closestId = s.id;
+          closestPt = [worldPt.x, worldPt.y, worldPt.z];
         }
       }
 
+      hoveredWorldRef.current = closestPt;
       if (closestId !== state.hoveredId) {
         onHoverStructure(closestId);
       }
@@ -158,6 +163,8 @@ export function AnatomyLabScene3D({
         onSelectStructure(closestId);
       }
       lastRightPinchRef.current = pinchingNow;
+    } else {
+      hoveredWorldRef.current = null;
     }
   });
 
@@ -222,15 +229,25 @@ export function AnatomyLabScene3D({
         })}
       </group>
 
-      {/* Right Hand Virtual Probe Tip */}
-      <mesh position={[rightHand.worldPosition.x, rightHand.worldPosition.y, rightHand.worldPosition.z]}>
+      {/* Right Hand Virtual Probe Tip + Laser Lock Beam */}
+      <mesh position={[probeX, probeY, probeZ]}>
         <sphereGeometry args={[0.012, 16, 16]} />
         <meshStandardMaterial
           color={rightHand.instrumentActionActive ? '#10B981' : '#00E5FF'}
           emissive={rightHand.instrumentActionActive ? '#10B981' : '#00E5FF'}
-          emissiveIntensity={1.5}
+          emissiveIntensity={1.6}
         />
       </mesh>
+      {hoveredWorldRef.current && (
+        <Line
+          points={[
+            [probeX, probeY, probeZ],
+            hoveredWorldRef.current,
+          ]}
+          color={rightHand.instrumentActionActive ? '#10B981' : '#F59E0B'}
+          lineWidth={2}
+        />
+      )}
     </group>
   );
 }
