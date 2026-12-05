@@ -8,6 +8,7 @@
       name="description"
       content="ASTRA — The Future of Surgical Training. Interactive vision-based virtual surgical education using real-time webcam hand tracking and 3D anatomy simulation."
     />
+    <link rel="stylesheet" href="/startup/intro.css" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -16,7 +17,27 @@
     />
   </head>
   <body class="bg-[#050811] text-[#F1F5F9] antialiased selection:bg-cyan-500/30 selection:text-cyan-100">
-    <div id="root"></div>
+    <div id="astra-startup" class="startup">
+      <div class="startup-frame">
+        <div class="startup-visual" aria-hidden="true">
+          <div class="startup-glow"></div>
+          <canvas id="startup-scene"></canvas>
+        </div>
+        <div class="startup-content">
+          <p class="startup-brand"><span aria-hidden="true">✚</span> ASTRA</p>
+          <p class="startup-tagline">VISION-BASED SURGICAL SIMULATOR</p>
+          <div class="startup-progress" aria-hidden="true"></div>
+          <p class="startup-status" role="status">Preparing sterile 3D operating suite…</p>
+          <button class="startup-retry" type="button" hidden>Reload ASTRA</button>
+          <noscript>
+            <style>.startup-status, .startup-progress { display: none; }</style>
+            <p>Enable JavaScript to open ASTRA.</p>
+          </noscript>
+        </div>
+      </div>
+    </div>
+    <div id="root" inert></div>
+    <script async src="/startup/surgical-bot-loader.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

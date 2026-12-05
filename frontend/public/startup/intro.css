@@ -1,0 +1,172 @@
+.startup {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: 20px;
+  color: #f3f6f4;
+  background:
+    radial-gradient(ellipse 52% 48% at 50% 42%, rgba(44, 102, 128, 0.34), rgba(14, 30, 38, 0.58) 46%, transparent 76%),
+    radial-gradient(ellipse 36% 34% at 24% 80%, rgba(146, 219, 103, 0.12), transparent 72%),
+    #070b10;
+  font-family: 'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  transition: opacity 460ms cubic-bezier(0.22, 1, 0.36, 1), transform 460ms cubic-bezier(0.22, 1, 0.36, 1), visibility 460ms ease;
+}
+
+.startup.is-leaving {
+  opacity: 0;
+  transform: scale(1.025);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.startup-frame {
+  position: relative;
+  display: grid;
+  width: min(100%, 660px);
+  justify-items: center;
+  padding: 18px 20px clamp(28px, 4.5vh, 44px);
+  border: 1px solid rgba(186, 230, 253, 0.16);
+  border-radius: 26px;
+  background:
+    radial-gradient(ellipse at 50% 34%, rgba(32, 62, 78, 0.44), rgba(11, 18, 25, 0.86) 68%, rgba(8, 13, 19, 0.94));
+  box-shadow:
+    0 32px 110px rgba(3, 8, 15, 0.72),
+    inset 0 1px 0 rgba(224, 242, 254, 0.18);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.startup-visual {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(100%, 540px);
+  aspect-ratio: 1.62;
+}
+
+.startup-glow {
+  position: absolute;
+  width: 48%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.24), rgba(146, 219, 103, 0.1) 52%, transparent 74%);
+  filter: blur(22px);
+  animation: startup-breath 2.2s ease-in-out infinite alternate;
+}
+
+.startup-visual canvas {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.startup-content {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  margin-top: -6px;
+}
+
+.startup-content p {
+  margin: 0;
+}
+
+.startup-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.28em;
+  font-size: clamp(30px, 5vw, 52px);
+  font-weight: 700;
+  letter-spacing: -0.055em;
+  line-height: 1;
+  color: #f8fafc;
+}
+
+.startup-brand span {
+  font-size: 0.55em;
+  letter-spacing: 0;
+  color: #92db67;
+  text-shadow: 0 0 18px rgba(146, 219, 103, 0.65);
+}
+
+.startup-tagline {
+  margin-top: 8px !important;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.22em;
+  color: rgba(186, 230, 253, 0.72);
+}
+
+.startup-progress {
+  position: relative;
+  width: clamp(150px, 28vw, 236px);
+  height: 3px;
+  overflow: hidden;
+  margin: 20px auto 12px;
+  border-radius: 999px;
+  background: rgba(148, 198, 218, 0.2);
+}
+
+.startup-progress::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 46%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.2), #38bdf8, #92db67);
+  box-shadow: 0 0 12px rgba(146, 219, 103, 0.65);
+  animation: startup-progress 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.startup-status {
+  color: #cbd5e1;
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
+}
+
+.startup-retry {
+  margin-top: 14px;
+  padding: 8px 18px;
+  border: 1px solid #92db67;
+  border-radius: 999px;
+  color: #f8fafc;
+  background: rgba(20, 42, 34, 0.85);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.startup-retry:focus-visible {
+  outline: 2px solid #f4f7ee;
+  outline-offset: 3px;
+}
+
+.startup-retry[hidden] {
+  display: none;
+}
+
+@keyframes startup-breath {
+  from { opacity: 0.65; transform: scale(0.94); }
+  to { opacity: 1; transform: scale(1.06); }
+}
+
+@keyframes startup-progress {
+  from { transform: translateX(-80%); }
+  to { transform: translateX(225%); }
+}
+
+@media (max-width: 520px) {
+  .startup-frame { width: 100%; padding: 14px 12px 26px; }
+  .startup-visual { aspect-ratio: 1.42; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .startup { transition: none; }
+  .startup-glow, .startup-progress::after { animation: none; }
+  .startup-progress::after { transform: translateX(55%); }
+}
