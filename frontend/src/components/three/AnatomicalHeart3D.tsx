@@ -15,6 +15,8 @@ export interface AnatomicalHeartProps {
   showLimaGraft?: boolean;
   /** 0 -> 100 coronary perfusion recovery glow along epicardial vasculature */
   perfusionPct?: number;
+  /** Multiplier for systolic pumping amplitude (default 1.0; use 1.5–1.8 for hero showcase) */
+  beatIntensity?: number;
   scale?: number;
 }
 
@@ -178,6 +180,7 @@ function HuBMAPHeartMesh({
   showStenosis = false,
   showLimaGraft = false,
   perfusionPct = 100,
+  beatIntensity = 1,
   scale = 1,
 }: AnatomicalHeartProps) {
   // useDraco=false, useMeshopt=true uses three-stdlib's bundled local MeshoptDecoder (zero external CDN fetches)
@@ -186,6 +189,7 @@ function HuBMAPHeartMesh({
 
   const chambersGroupRef = useRef<THREE.Group>(null);
   const vesselsGroupRef = useRef<THREE.Group>(null);
+  const coronaryMatRef = useRef<THREE.MeshPhysicalMaterial>(null);
 
   const { chambersGeo, vesselsGeo, coronariesGeo, limaGraftGeo } = useMemo(() => {
     const nodes = gltf.nodes as Record<string, THREE.Object3D>;
@@ -215,37 +219,43 @@ function HuBMAPHeartMesh({
     };
   }, [gltf.nodes]);
 
-  // Physiologically timed dual-phase cardiac cycle applied to real HuBMAP anatomy
+  // Physiologically timed dual-phase lub-dub cardiac cycle applied to real HuBMAP anatomy
   useFrame((state) => {
     if (bpm <= 0) return;
     const t = state.clock.getElapsedTime();
     const freq = bpm / 60;
     const cycle = (t * freq) % 1;
-    const amp = stabilized ? 0.18 : 1.0;
+    const amp = (stabilized ? 0.18 : 1.0) * beatIntensity;
 
-    // QRS ventricular systolic contraction + subtle physiological apical twist
-    const ventSystole = Math.exp(-Math.pow((cycle - 0.26) / 0.06, 2)) * 0.048 * amp;
-    // Early diastolic relaxation rebound
-    const diastolicFill = Math.exp(-Math.pow((cycle - 0.52) / 0.11, 2)) * 0.016 * amp;
-    // Post-QRS aortic Windkessel elastic pulse
-    const aorticPulse = Math.exp(-Math.pow((cycle - 0.33) / 0.072, 2)) * 0.036 * amp;
+    // Lub: rapid atrial-ventricular pre-stretch + powerful QRS systolic contraction & apical twist
+    const preFill = Math.exp(-Math.pow((cycle - 0.12) / 0.045, 2)) * 0.022 * amp;
+    const ventSystole = Math.exp(-Math.pow((cycle - 0.25) / 0.055, 2)) * 0.068 * amp;
+    // Dub: dicrotic rebound & early diastolic elastic expansion
+    const dubBounce = Math.exp(-Math.pow((cycle - 0.43) / 0.065, 2)) * 0.032 * amp;
+    // Post-QRS aortic Windkessel arterial pulse wave
+    const aorticPulse = Math.exp(-Math.pow((cycle - 0.31) / 0.068, 2)) * 0.052 * amp;
 
-    const net = ventSystole - diastolicFill;
+    const expansion = preFill + dubBounce - ventSystole;
 
     if (chambersGroupRef.current) {
       chambersGroupRef.current.scale.set(
-        1 - net * 0.82,
-        1 - net * 0.42,
-        1 - net * 0.72
+        1 + expansion * 0.95,
+        1 + expansion * 0.58,
+        1 + expansion * 0.88
       );
-      chambersGroupRef.current.rotation.y = ventSystole * 0.62;
+      chambersGroupRef.current.rotation.y = ventSystole * 0.72;
+      chambersGroupRef.current.rotation.z = -ventSystole * 0.22;
     }
     if (vesselsGroupRef.current) {
       vesselsGroupRef.current.scale.set(
-        1 + aorticPulse * 0.85,
-        1 + aorticPulse * 0.25,
-        1 + aorticPulse * 0.85
+        1 + aorticPulse * 0.92,
+        1 + aorticPulse * 0.34,
+        1 + aorticPulse * 0.92
       );
+    }
+    if (coronaryMatRef.current) {
+      const baseGlow = visualStyle === 'holographic' ? 0.58 : xrayMode ? 0.85 : 0.28 + (perfusionPct / 100) * 0.42;
+      coronaryMatRef.current.emissiveIntensity = baseGlow + aorticPulse * 9.5;
     }
   });
 
@@ -269,7 +279,7 @@ function HuBMAPHeartMesh({
     <group scale={scale * HUBMAP_HEART_NORM_SCALE}>
       {/* ==================== REAL HuBMAP CHAMBERS + LOCKED EPICARDIAL CORONARIES ==================== */}
       <group ref={chambersGroupRef}>
-        <mesh geometry={chambersGeo} castShadow receiveShadow>
+        <mesh args={[chambersGeo]} castShadow receiveShadow>
           {isHolo ? (
             <meshPhysicalMaterial
               color="#9bc4e8"
@@ -318,7 +328,7 @@ function HuBMAPHeartMesh({
 
         {/* Subtle Diagnostic Wireframe Overlay in X-Ray mode */}
         {xrayMode && !isHolo && (
-          <mesh geometry={chambersGeo} scale={0.985}>
+          <mesh args={[chambersGeo]} scale={0.985}>
             <meshBasicMaterial color="#38bdf8" wireframe transparent opacity={0.08} />
           </mesh>
         )}
@@ -347,21 +357,23 @@ function HuBMAPHeartMesh({
         )}
 
         {/* REAL HuBMAP 17,100-Vertex Epicardial Coronary Arterial & Venous Tree */}
-        <mesh geometry={coronariesGeo} castShadow>
+        <mesh args={[coronariesGeo]} castShadow>
           {isHolo ? (
             <meshPhysicalMaterial
+              ref={coronaryMatRef}
               color="#e0f2fe"
               emissive="#38bdf8"
-              emissiveIntensity={0.48}
+              emissiveIntensity={0.58}
               roughness={0.14}
               metalness={0.22}
               clearcoat={1}
             />
           ) : (
             <meshPhysicalMaterial
+              ref={coronaryMatRef}
               color={perfusion > 0.7 ? '#ef4444' : '#991b1b'}
               emissive={perfusion > 0.7 ? '#dc2626' : '#450a0a'}
-              emissiveIntensity={xrayMode ? 0.85 : 0.25 + perfusion * 0.45}
+              emissiveIntensity={xrayMode ? 0.85 : 0.28 + perfusion * 0.42}
               roughness={0.2}
               clearcoat={0.92}
             />
@@ -397,7 +409,7 @@ function HuBMAPHeartMesh({
 
       {/* ==================== REAL HuBMAP GREAT VESSELS (Aorta, Arch Branches, PA, SVC/IVC) ==================== */}
       <group ref={vesselsGroupRef}>
-        <mesh geometry={vesselsGeo} castShadow receiveShadow>
+        <mesh args={[vesselsGeo]} castShadow receiveShadow>
           {isHolo ? (
             <meshPhysicalMaterial
               color="#dbeafe"

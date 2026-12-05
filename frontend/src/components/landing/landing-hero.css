@@ -1,6 +1,6 @@
 .cardiac-stage {
   color: #f7f5f2;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: 'Space Grotesk', 'Inter', Arial, sans-serif;
 }
 
 .cardiac-hero {
@@ -9,26 +9,57 @@
   isolation: isolate;
   overflow: hidden;
   width: 100%;
-  min-height: max(510px, 100svh);
+  min-height: max(580px, 100svh);
   background:
-    radial-gradient(ellipse 36% 98% at 53% 95%, #b7c4ef 0%, #829ac9 33%, #42587399 66%, transparent 100%),
-    radial-gradient(ellipse 32% 72% at 63% 24%, #698b87 0%, #2b4037 48%, transparent 100%),
-    radial-gradient(ellipse 35% 110% at 45% 55%, #526c8b, #24303b 66%, transparent 100%),
-    radial-gradient(ellipse 30% 30% at 29% 103%, #3d3130, transparent),
-    #121313;
-
+    radial-gradient(ellipse 46% 102% at 54% 92%, #9fb5ea99 0%, #6382b866 34%, #2c436088 66%, transparent 100%),
+    radial-gradient(ellipse 38% 78% at 64% 22%, #5e8b8a88 0%, #1d3531aa 48%, transparent 100%),
+    radial-gradient(ellipse 42% 110% at 44% 55%, #3c597888, #16222c 68%, transparent 100%),
+    radial-gradient(ellipse 30% 34% at 24% 103%, #3b2a2c, transparent),
+    #0b0e12;
 }
 
 .cardiac-hero::before {
   content: '';
   position: absolute;
-  left: 41%;
-  top: -19%;
-  width: 33%;
-  height: 141%;
-  transform: rotate(-9deg);
+  left: 36%;
+  top: -22%;
+  width: 40%;
+  height: 146%;
+  transform: rotate(-8deg);
   border-radius: 48%;
-  background: linear-gradient(150deg, #acccdf08, #a4c0e515 74%, #99afe21c);
+  background: linear-gradient(150deg, #b8daf012, #9dc2eb1f 70%, #86a9e628);
+  pointer-events: none;
+}
+
+.cardiac-ambient-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(85px);
+  pointer-events: none;
+  z-index: 1;
+  animation: cardiacOrbDrift 11s ease-in-out infinite alternate;
+}
+
+.cardiac-orb-a {
+  width: 34cqw;
+  height: 34cqw;
+  left: 38%;
+  top: 16%;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.28), transparent 72%);
+}
+
+.cardiac-orb-b {
+  width: 28cqw;
+  height: 28cqw;
+  left: 52%;
+  top: 48%;
+  background: radial-gradient(circle, rgba(146, 219, 103, 0.16), transparent 72%);
+  animation-delay: -5.5s;
+}
+
+@keyframes cardiacOrbDrift {
+  0% { transform: translate3d(-2%, -2%, 0) scale(0.95); opacity: 0.72; }
+  100% { transform: translate3d(3%, 4%, 0) scale(1.12); opacity: 1; }
 }
 
 .cardiac-header,
@@ -36,13 +67,13 @@
 .cardiac-title,
 .cardiac-heart,
 .cardiac-panel,
-.cardiac-preview,
+.cardiac-preview-wrap,
 .cardiac-action { position: absolute; }
 
 .cardiac-header {
-  z-index: 4;
-  top: 5.5%;
-  inset-inline: 5%;
+  z-index: 5;
+  top: 4.5%;
+  inset-inline: 4.8%;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -54,158 +85,295 @@
   align-items: center;
 }
 
-.cardiac-brand { gap: .45em; font-weight: 750; font-size: clamp(12px, 1.12cqw, 21px); letter-spacing: -.065em; }
-.cardiac-mark { font-size: 1.35em; line-height: 1; }
-.cardiac-header nav { gap: 4px; }
+.cardiac-brand {
+  gap: .45em;
+  font-weight: 750;
+  font-size: clamp(13px, 1.15cqw, 21px);
+  letter-spacing: -.05em;
+}
+.cardiac-mark {
+  font-size: 1.3em;
+  line-height: 1;
+  color: #92db67;
+}
+.cardiac-header nav { gap: 6px; }
 .cardiac-header nav a {
   display: grid;
   place-items: center;
-  min-height: 31px;
-  padding: .42em 1.35em;
-  border: 1px solid #ffffff4a;
+  min-height: 33px;
+  padding: .44em 1.25em;
+  border: 1px solid #ffffff38;
   border-radius: 99px;
-  font-size: clamp(11px, .9cqw, 17px);
+  font-size: clamp(11px, .88cqw, 16px);
   line-height: 1.25;
-  background: #10121150;
+  background: rgba(12, 18, 22, 0.45);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: background 180ms ease, color 180ms ease, border-color 180ms ease, transform 180ms ease;
 }
 
-.cardiac-header nav a:hover, .cardiac-header nav a:focus-visible { background: #f1f5ef; color: #171918; }
+.cardiac-header nav a:hover, .cardiac-header nav a:focus-visible {
+  background: #f1f7f0;
+  color: #101613;
+  border-color: #f1f7f0;
+  transform: translateY(-1px);
+}
 .cardiac-hero a:focus-visible { outline: 2px solid white; outline-offset: 4px; }
-.cardiac-intro { z-index: 3; top: 23%; left: 5%; max-width: 15em; font-size: clamp(12px, 1.02cqw, 18px); line-height: 1.23; }
-.cardiac-intro p { max-width: 13.5em; text-wrap: pretty; }
-.cardiac-intro a { width: fit-content; gap: .25em; margin-top: 1.3em; color: #d3d6d4; font-size: .86em; text-decoration: underline; text-underline-offset: .2em; }
+
+.cardiac-intro {
+  z-index: 4;
+  top: 20%;
+  left: 4.8%;
+  max-width: 17.5em;
+  font-size: clamp(12px, 1.02cqw, 18px);
+  line-height: 1.3;
+}
+.cardiac-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 5px 11px;
+  border-radius: 99px;
+  border: 1px solid rgba(125, 211, 252, 0.34);
+  background: rgba(12, 26, 38, 0.56);
+  color: #bae6fd;
+  font-size: clamp(9.5px, .68cqw, 11.5px);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  backdrop-filter: blur(8px);
+}
+.cardiac-intro p { max-width: 15.5em; text-wrap: pretty; color: #e2ecf0; }
+.cardiac-intro a {
+  width: fit-content;
+  gap: .28em;
+  margin-top: 1.15em;
+  color: #92db67;
+  font-size: .88em;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: .25em;
+}
+.cardiac-intro a:hover { color: #bef29a; }
+
 .cardiac-title {
-  z-index: 3;
+  z-index: 4;
   pointer-events: none;
-  bottom: 7%;
-  left: 4.75%;
+  bottom: 6.5%;
+  left: 4.6%;
   margin: 0;
-  font-family: Arial, Helvetica, sans-serif;
-  font-size: min(8.4cqw, 17svh);
+  font-family: 'Space Grotesk', Arial, sans-serif;
+  font-size: min(8.2cqw, 16.5svh);
   font-weight: 700;
-  letter-spacing: -.061em;
-  line-height: .8;
+  letter-spacing: -.055em;
+  line-height: .84;
+  text-shadow: 0 18px 46px rgba(4, 10, 18, 0.55);
 }
 .cardiac-title span { display: block; }
+
+/* Monumental full-height interactive 3D beating heart stage */
 .cardiac-heart {
   z-index: 2;
-  left: 40%;
-  top: 3%;
-  width: 43%;
-  height: 94%;
+  left: 25%;
+  top: -3%;
+  width: 58%;
+  height: 105%;
 }
-.heart-surface { position: absolute; inset: 0 0 30px; touch-action: pan-y; }
+.heart-surface { position: absolute; inset: 0 0 42px; touch-action: pan-y; }
 .heart-surface[tabindex] { cursor: grab; }
 .heart-surface[tabindex]:active { cursor: grabbing; }
 .heart-surface:focus-visible { outline: 1px solid #dcebf1; outline-offset: -2px; border-radius: 16px; }
-.heart-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.heart-poster { position: absolute; inset: 4% 0; width: 100%; height: 92%; object-fit: contain; }
+
 .heart-controls {
   position: absolute;
-  bottom: 0;
+  bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
+  z-index: 5;
   display: flex;
   align-items: center;
-  gap: .6rem;
-  padding: 2px 3px 2px 12px;
-  border: 1px solid #e0f2ff40;
+  gap: .4rem;
+  padding: 4px 5px 4px 6px;
+  border: 1px solid rgba(224, 242, 255, 0.28);
   border-radius: 99px;
   color: #f1f6fa;
-  background: #17232cc7;
+  background: rgba(13, 22, 30, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
   white-space: nowrap;
   font-size: 11px;
 }
-.heart-controls span, .heart-controls button { display: flex; align-items: center; gap: 6px; }
-.heart-controls button { justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: #fff2; cursor: pointer; }
-.heart-controls button:hover { background: #fff4; }
-.heart-controls button:focus-visible { outline: 2px solid white; }
 
+.heart-mode-pills {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.heart-mode-pill {
+  padding: 5px 11px;
+  border-radius: 99px;
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease;
+}
+.heart-mode-pill:hover { color: #ffffff; }
+.heart-mode-pill.is-active {
+  background: #92db67;
+  color: #0d1a0a;
+  font-weight: 650;
+}
+
+.heart-icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f1f5f9;
+  cursor: pointer;
+  transition: background 180ms ease, transform 180ms ease;
+}
+.heart-icon-btn:hover { background: rgba(255, 255, 255, 0.25); transform: scale(1.06); }
+.heart-icon-btn:focus-visible, .heart-mode-pill:focus-visible { outline: 2px solid white; }
+
+/* Floating Holographic Glass Telemetry Cards */
 .cardiac-panel {
-  z-index: 3;
+  z-index: 4;
   display: flex;
   flex-direction: column;
-  padding: 1.4cqw;
-  border: 1px solid #e0f2ff42;
-  border-radius: 1.4cqw;
+  padding: 1.3cqw;
+  border: 1px solid rgba(224, 242, 255, 0.28);
+  border-radius: 1.35cqw;
   color: #f2fbff;
-  background: linear-gradient(120deg, #44678b6b, #9ac7e136);
-  box-shadow: inset 0 1px 1px #e2f2ff25, 0 4px 22px #162e4120;
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  background: linear-gradient(128deg, rgba(46, 78, 108, 0.52), rgba(140, 194, 224, 0.18));
+  box-shadow: inset 0 1px 1px rgba(235, 248, 255, 0.25), 0 14px 36px rgba(6, 18, 30, 0.36);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   pointer-events: none;
+  animation: cardiacFloatCard 6s ease-in-out infinite alternate;
 }
-.cardiac-status { top: 31%; left: 35%; width: 12.2%; height: clamp(95px, 15vh, 150px); }
-.cardiac-rate { top: 55%; left: 71%; width: 13.5%; height: clamp(112px, 17vh, 180px); }
-.cardiac-label { gap: .36em; font-size: 1.13cqw; line-height: 1.1; letter-spacing: -.045em; font-weight: 500; }
-.cardiac-label svg { width: 1em; height: 1em; flex: none; }
-.cardiac-panel > small { margin: .45em 0 0 1.95em; font-size: .66cqw; color: #f1f8fe; }
-.cardiac-bars { display: flex; align-items: center; gap: 4.3%; height: 44%; margin-top: auto; }
-.cardiac-bars i { flex: 0 0 2%; background: linear-gradient(0deg, #a7c6dc88, #eff7ff, #bedbe59c); border-radius: 4px; }
-.cardiac-trace { justify-content: space-between; gap: .65cqw; margin-block: auto; }
-.cardiac-trace svg { width: 72%; }
-.cardiac-trace strong { font-size: 1.4cqw; line-height: .95; font-weight: 500; }
-.cardiac-trace small { display: block; margin-top: .3em; font-size: .58em; }
 
+@keyframes cardiacFloatCard {
+  0% { transform: translateY(0px); }
+  100% { transform: translateY(-7px); }
+}
+
+.cardiac-status { top: 28%; left: 30%; width: 13.4%; height: clamp(104px, 15.5vh, 156px); }
+.cardiac-rate {
+  top: 54%;
+  left: 71.5%;
+  width: 14.8%;
+  height: clamp(114px, 17vh, 178px);
+  animation-delay: -3s;
+}
+.cardiac-label { gap: .38em; font-size: 1.05cqw; line-height: 1.1; letter-spacing: -.03em; font-weight: 600; }
+.cardiac-label svg { width: 1em; height: 1em; flex: none; color: #92db67; }
+.cardiac-panel > small { margin: .4em 0 0 1.9em; font-size: .68cqw; color: #dbeeff; opacity: 0.85; }
+
+.cardiac-bars { display: flex; align-items: flex-end; gap: 4.3%; height: 46%; margin-top: auto; }
+.cardiac-bars i {
+  flex: 1;
+  background: linear-gradient(0deg, rgba(125, 211, 252, 0.5), #eff7ff, rgba(146, 219, 103, 0.92));
+  border-radius: 4px;
+  transform-origin: bottom center;
+  animation: cardiacBarPulse 1.54s ease-in-out infinite alternate;
+}
+
+@keyframes cardiacBarPulse {
+  0% { transform: scaleY(0.72); opacity: 0.78; }
+  100% { transform: scaleY(1.06); opacity: 1; }
+}
+
+.cardiac-trace { justify-content: space-between; gap: .55cqw; margin-block: auto; }
+.cardiac-ecg-canvas { width: 68%; height: auto; display: block; }
+.cardiac-trace strong { font-size: 1.45cqw; line-height: .95; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cardiac-trace small { display: block; margin-top: .25em; font-size: .52em; color: #92db67; }
+
+.cardiac-preview-wrap {
+  z-index: 4;
+  top: 30%;
+  right: 4.8%;
+}
 .cardiac-preview {
-  z-index: 3;
-  top: 35%;
-  right: 5%;
-  gap: 1.1cqw;
+  gap: 1.05cqw;
   text-align: right;
-  font-size: clamp(10px, .79cqw, 15px);
-  line-height: 1.15;
+  font-size: clamp(10.5px, .82cqw, 15px);
+  line-height: 1.2;
 }
 .cardiac-thumbnail {
   position: relative;
   display: grid;
   place-items: center;
-  width: 5.6cqw;
+  width: 5.8cqw;
   aspect-ratio: 2 / 3;
-  padding: 1.15cqw .65cqw;
-  border: 1px solid #d8dee73d;
-  border-radius: .9cqw;
-  background: radial-gradient(ellipse at center, #264050, #101214 69%);
+  padding: 1.05cqw .6cqw;
+  border: 1px solid rgba(216, 228, 238, 0.3);
+  border-radius: .95cqw;
+  background: radial-gradient(ellipse at center, #2a485a, #0e1216 70%);
+  transition: border-color 200ms ease, transform 220ms ease, box-shadow 220ms ease;
 }
 .cardiac-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
 .cardiac-thumbnail svg { position: absolute; right: 5px; top: 5px; }
-.cardiac-preview:hover .cardiac-thumbnail { border-color: #e3f3ffab; }
-.cardiac-action { z-index: 3; bottom: 7.6%; right: 5%; width: 15%; text-align: center; }
-.cardiac-action p { font-size: clamp(10px, .81cqw, 15px); line-height: 1.25; margin-bottom: 1.4em; }
+.cardiac-preview:hover .cardiac-thumbnail {
+  border-color: #92db67;
+  transform: translateY(-3px) scale(1.03);
+  box-shadow: 0 12px 26px rgba(146, 219, 103, 0.22);
+}
+
+.cardiac-action { z-index: 4; bottom: 7%; right: 4.8%; width: 15.5%; text-align: center; }
+.cardiac-action p { font-size: clamp(10.5px, .82cqw, 15px); line-height: 1.3; margin-bottom: 1.25em; color: #dde8eb; }
 .cardiac-action a {
   display: grid;
-  min-height: 44px;
+  min-height: 46px;
   place-items: center;
   border-radius: 99px;
-  padding: 1.35em .8em;
-  color: #101d0c;
-  background: #64bf36;
-  font-size: clamp(12px, 1.1cqw, 19px);
-  font-weight: 600;
-  letter-spacing: -.035em;
+  padding: 1.25em .9em;
+  color: #0e1d0a;
+  background: linear-gradient(135deg, #92db67, #5ec43a);
+  font-size: clamp(12px, 1.08cqw, 19px);
+  font-weight: 700;
+  letter-spacing: -.03em;
+  box-shadow: 0 10px 30px rgba(100, 191, 54, 0.36);
+  transition: transform 180ms ease, box-shadow 180ms ease, filter 180ms ease;
 }
-.cardiac-action a:hover { background: #85dd54; }
+.cardiac-action a:hover {
+  filter: brightness(1.1);
+  transform: translateY(-2px);
+  box-shadow: 0 16px 38px rgba(133, 221, 84, 0.48);
+}
 
 @media (max-width: 760px), (max-width: 1024px) and (orientation: portrait) {
   .cardiac-hero {
-    min-height: max(650px, 100svh);
+    min-height: max(680px, 100svh);
     background:
-      radial-gradient(ellipse 85% 55% at 74% 49%, #91aac4, #506e86 42%, #283b3d88 76%, transparent),
-      #131616;
+      radial-gradient(ellipse 88% 58% at 62% 46%, #8ea9c7, #486882 42%, #22363899 76%, transparent),
+      #0d1012;
   }
-  .cardiac-header { top: 22px; inset-inline: 5%; }
+  .cardiac-header { top: 20px; inset-inline: 5%; }
   .cardiac-brand { font-size: clamp(12px, 3.3cqw, 18px); }
-  .cardiac-header nav a { min-height: 36px; padding-inline: .85em; }
-  .cardiac-intro { top: 14%; font-size: clamp(12px, 2.9cqw, 17px); max-width: 40%; }
-  .cardiac-heart { width: 76%; height: 54%; left: 22%; top: 10%; }
-  .cardiac-status { left: 5%; top: 35%; width: 25%; height: 10%; }
-  .cardiac-rate { left: auto; right: 3%; top: 46%; width: 25%; height: 10%; }
+  .cardiac-header nav a { min-height: 34px; padding-inline: .85em; }
+  .cardiac-intro { top: 12.5%; font-size: clamp(12px, 2.9cqw, 17px); max-width: 44%; }
+  .cardiac-heart { width: 92%; height: 60%; left: 6%; top: 8%; }
+  .cardiac-status { left: 4%; top: 38%; width: 28%; height: 10.5%; }
+  .cardiac-rate { left: auto; right: 3%; top: 47%; width: 29%; height: 11%; }
   .cardiac-panel { padding: 2.3cqw; border-radius: 3cqw; }
-  .cardiac-label { font-size: clamp(11px, 2.75cqw, 17px); }
+  .cardiac-label { font-size: clamp(10.5px, 2.5cqw, 16px); }
   .cardiac-panel > small { font-size: clamp(8px, 1.75cqw, 12px); }
-  .cardiac-trace strong { font-size: 3.2cqw; }
-  .heart-controls { bottom: 0; }
-  .cardiac-title { z-index: 3; bottom: 13%; left: 4.5%; font-size: min(15.4cqw, 11vh); line-height: .84; }
-  .cardiac-preview { bottom: 4%; top: auto; right: auto; left: 5%; flex-direction: row-reverse; text-align: left; gap: 8px; }
+  .cardiac-trace strong { font-size: 3.1cqw; }
+  .heart-controls { bottom: 6px; }
+  .cardiac-title { z-index: 4; bottom: 13%; left: 4.5%; font-size: min(14.5cqw, 10.5vh); line-height: .86; }
+  .cardiac-preview-wrap { bottom: 4%; top: auto; right: auto; left: 5%; }
+  .cardiac-preview { flex-direction: row-reverse; text-align: left; gap: 8px; }
   .cardiac-thumbnail { width: 34px; padding: 5px; border-radius: 6px; }
   .cardiac-thumbnail svg { display: none; }
   .cardiac-action { right: 5%; bottom: 4%; width: auto; }
