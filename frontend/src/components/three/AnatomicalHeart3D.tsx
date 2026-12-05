@@ -1,5 +1,6 @@
-import { useMemo, useRef } from 'react';
+import { Component, Suspense, useMemo, useRef, type ReactNode } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 
 export interface AnatomicalHeartProps {
@@ -12,10 +13,14 @@ export interface AnatomicalHeartProps {
   showStenosis?: boolean;
   /** Displays mobilized LIMA bypass graft anastomosed to LAD */
   showLimaGraft?: boolean;
-  /** 0 -> 1 coronary perfusion recovery glow along distal LAD */
+  /** 0 -> 100 coronary perfusion recovery glow along epicardial vasculature */
   perfusionPct?: number;
   scale?: number;
 }
+
+const HUBMAP_MODEL_PATH = '/models/cardiac-hero.glb';
+/** Normalizes the ~2.07-unit HuBMAP GLB into ASTRA's ~0.56-unit surgical coordinate frame */
+export const HUBMAP_HEART_NORM_SCALE = 0.275;
 
 /**
  * Generates procedural wet myocardial muscle-fiber diffuse & bump maps
@@ -36,10 +41,10 @@ function useMyocardialTextures() {
 
     if (ctx && bctx) {
       const grad = ctx.createLinearGradient(0, 0, size, size);
-      grad.addColorStop(0, '#7f1d28');
-      grad.addColorStop(0.45, '#992632');
-      grad.addColorStop(0.75, '#7c1a24');
-      grad.addColorStop(1, '#58121a');
+      grad.addColorStop(0, '#821c27');
+      grad.addColorStop(0.45, '#9d2532');
+      grad.addColorStop(0.75, '#7e1a25');
+      grad.addColorStop(1, '#5a121b');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, size, size);
 
@@ -56,14 +61,14 @@ function useMyocardialTextures() {
       for (let i = 0; i < 420; i++) {
         const y0 = rand() * size;
         ctx.strokeStyle =
-          rand() > 0.45 ? 'rgba(175, 58, 68, 0.16)' : 'rgba(65, 10, 18, 0.22)';
-        ctx.lineWidth = 1.2 + rand() * 2.2;
+          rand() > 0.45 ? 'rgba(182, 62, 74, 0.16)' : 'rgba(65, 10, 18, 0.22)';
+        ctx.lineWidth = 1.2 + rand() * 2.1;
         ctx.beginPath();
         ctx.moveTo(0, y0);
         ctx.bezierCurveTo(size * 0.33, y0 + 26, size * 0.66, y0 - 18, size, y0 + 14);
         ctx.stroke();
 
-        bctx.strokeStyle = rand() > 0.5 ? 'rgba(215,215,215,0.18)' : 'rgba(55,55,55,0.18)';
+        bctx.strokeStyle = rand() > 0.5 ? 'rgba(218,218,218,0.19)' : 'rgba(55,55,55,0.19)';
         bctx.lineWidth = 1.4;
         bctx.beginPath();
         bctx.moveTo(0, y0);
@@ -71,20 +76,23 @@ function useMyocardialTextures() {
         bctx.stroke();
       }
 
-      // Sub-epicardial adipose tissue band along interventricular sulcus
-      const fatGrad = ctx.createLinearGradient(size * 0.44, 0, size * 0.58, size);
-      fatGrad.addColorStop(0, 'rgba(245, 206, 118, 0.28)');
-      fatGrad.addColorStop(0.5, 'rgba(235, 190, 96, 0.36)');
-      fatGrad.addColorStop(1, 'rgba(218, 175, 88, 0.14)');
-      ctx.fillStyle = fatGrad;
-      ctx.fillRect(size * 0.47, 0, size * 0.09, size);
+      // Subtle sub-epicardial adipose streaks
+      for (let f = 0; f < 10; f++) {
+        const x0 = rand() * size;
+        const fGrad = ctx.createLinearGradient(x0, 0, x0 + 38, size);
+        fGrad.addColorStop(0, 'rgba(242, 200, 112, 0.14)');
+        fGrad.addColorStop(0.5, 'rgba(232, 186, 94, 0.22)');
+        fGrad.addColorStop(1, 'rgba(215, 170, 82, 0.08)');
+        ctx.fillStyle = fGrad;
+        ctx.fillRect(x0, 0, 18 + rand() * 22, size);
+      }
 
       // Fine epicardial micro-capillaries
-      for (let v = 0; v < 36; v++) {
+      for (let v = 0; v < 42; v++) {
         let vx = rand() * size;
         let vy = rand() * size;
         let ang = rand() * Math.PI * 2;
-        ctx.strokeStyle = 'rgba(220, 45, 62, 0.35)';
+        ctx.strokeStyle = 'rgba(224, 48, 66, 0.34)';
         ctx.lineWidth = 0.8 + rand() * 1.1;
         ctx.beginPath();
         ctx.moveTo(vx, vy);
@@ -101,77 +109,68 @@ function useMyocardialTextures() {
     const map = new THREE.CanvasTexture(cCanvas);
     map.colorSpace = THREE.SRGBColorSpace;
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(2, 2);
 
     const bumpMap = new THREE.CanvasTexture(bCanvas);
     bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+    bumpMap.repeat.set(2, 2);
 
     return { map, bumpMap };
   }, []);
 }
 
 /**
- * Sculpts an anatomically proportioned conical human ventricular mass with:
- * - Tilted left-anterior-inferior cardiac apex
- * - Distinct anterior & posterior interventricular grooves (sulci)
- * - Anterior right-ventricular bulge and thicker posterolateral left ventricle
+ * Generates smooth cylindrical-spherical UV coordinates on a cloned HuBMAP mesh
+ * (whose original glTF stores POSITION + NORMAL without UVs) so procedural wet
+ * myocardial fiber diffuse & bump textures wrap cleanly across the real heart geometry.
  */
-function buildSculptedVentriclesGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(0.185, 64, 48);
+function cloneWithSphericalUVs(srcGeo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const geo = srcGeo.clone();
   const pos = geo.getAttribute('position');
-  const v = new THREE.Vector3();
+  if (!pos) return geo;
 
+  geo.computeBoundingBox();
+  const box = geo.boundingBox ?? new THREE.Box3();
+  const center = new THREE.Vector3();
+  box.getCenter(center);
+  const yMin = box.min.y;
+  const ySpan = Math.max(0.001, box.max.y - box.min.y);
+
+  const uvs = new Float32Array(pos.count * 2);
   for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const nx = v.x / 0.185;
-    const ny = v.y / 0.185;
-    const nz = v.z / 0.185;
-
-    // Taper smoothly toward inferior cardiac apex while broadening the superior base
-    const apexTaper = ny < 0 ? 1 - Math.pow(-ny, 1.35) * 0.54 : 1 - ny * 0.12;
-    let x = v.x * apexTaper * 1.02;
-    let y = v.y * 1.32;
-    let z = v.z * apexTaper * 0.88;
-
-    // Tilt apex cleanly toward anatomical left (+X on viewer right), anterior (+Z), inferior (-Y)
-    if (ny < 0.25) {
-      const shift = Math.pow(Math.max(0, 0.25 - ny), 1.25);
-      x += shift * 0.068;
-      z += shift * 0.022;
-    }
-
-    // Anterior right-ventricular anterior convexity (patient right = -X)
-    if (nx < 0.05 && nz > 0) {
-      const rvFactor = Math.exp(-Math.pow((nx + 0.42) / 0.45, 2)) * Math.max(0, nz);
-      z += rvFactor * 0.024;
-    }
-
-    // Carve distinct anterior interventricular sulcus where LAD descends
-    const sulcusLineX = 0.015 + Math.max(0, -ny) * 0.062;
-    const distFromSulcus = Math.abs(x - sulcusLineX);
-    if (nz > 0.15 && ny < 0.55) {
-      const groove = Math.exp(-Math.pow(distFromSulcus / 0.024, 2)) * Math.max(0, nz);
-      z -= groove * 0.016;
-    }
-
-    // Flatten diaphragmatic (inferior-posterior) surface subtly
-    if (ny < -0.35 && nz < -0.1) {
-      z += (-nz) * 0.018;
-    }
-
-    pos.setXYZ(i, x, y, z);
+    const x = pos.getX(i) - center.x;
+    const y = pos.getY(i);
+    const z = pos.getZ(i) - center.z;
+    const u = Math.atan2(x, z) / (Math.PI * 2) + 0.5;
+    const v = (y - yMin) / ySpan;
+    uvs[i * 2] = u;
+    uvs[i * 2 + 1] = v;
   }
-
-  geo.computeVertexNormals();
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  if (!geo.getAttribute('normal')) {
+    geo.computeVertexNormals();
+  }
   return geo;
 }
 
+class HeartErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    return this.state.hasError ? this.props.fallback : this.props.children;
+  }
+}
+
 /**
- * High-detail anatomically structured beating 3D human heart component.
- * Features sculpted ventricles, left & right atria + auricles, aortic arch with 3 branches,
- * bifurcating pulmonary trunk, SVC/IVC, pulmonary veins, full coronary arterial/venous tree,
- * internal valve annuli (X-ray mode), and dual-phase cardiac cycle motion.
+ * Real HuBMAP Human Reference Atlas 3D Heart renderer (Female v1.3, CC-BY-4.0)
+ * featuring 43,450 medically segmented vertices across `chambers`, `vessels`, and `coronaries`.
  */
-export function AnatomicalHeart3D({
+function HuBMAPHeartMesh({
   visualStyle = 'clinical',
   xrayMode = false,
   bpm = 72,
@@ -181,538 +180,320 @@ export function AnatomicalHeart3D({
   perfusionPct = 100,
   scale = 1,
 }: AnatomicalHeartProps) {
-  const ventriclesRef = useRef<THREE.Group>(null);
-  const atriaRef = useRef<THREE.Group>(null);
-  const aortaRef = useRef<THREE.Mesh>(null);
+  // useDraco=false, useMeshopt=true uses three-stdlib's bundled local MeshoptDecoder (zero external CDN fetches)
+  const gltf = useGLTF(HUBMAP_MODEL_PATH, false, true);
   const { map, bumpMap } = useMyocardialTextures();
 
-  const geometries = useMemo(() => {
-    const ventricles = buildSculptedVentriclesGeometry();
+  const chambersGroupRef = useRef<THREE.Group>(null);
+  const vesselsGroupRef = useRef<THREE.Group>(null);
 
-    // 1. Ascending Aorta -> Aortic Arch -> Descending Thoracic Aorta
-    const aorta = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.012, 0.11, 0.015),
-        new THREE.Vector3(0.028, 0.215, 0.025),
-        new THREE.Vector3(0.055, 0.295, 0.005),
-        new THREE.Vector3(0.01, 0.345, -0.025),
-        new THREE.Vector3(-0.045, 0.315, -0.065),
-        new THREE.Vector3(-0.042, 0.14, -0.105),
-        new THREE.Vector3(-0.032, -0.14, -0.105),
-      ]),
-      56,
-      0.038,
-      20,
-      false
-    );
+  const { chambersGeo, vesselsGeo, coronariesGeo, limaGraftGeo } = useMemo(() => {
+    const nodes = gltf.nodes as Record<string, THREE.Object3D>;
+    const rawChambers = (nodes.chambers as THREE.Mesh | undefined)?.geometry;
+    const rawVessels = (nodes.vessels as THREE.Mesh | undefined)?.geometry;
+    const rawCoronaries = (nodes.coronaries as THREE.Mesh | undefined)?.geometry;
 
-    // 3 Supra-aortic Arch Branches (Brachiocephalic, Left Common Carotid, Left Subclavian)
-    const brachiocephalic = new THREE.TubeGeometry(
+    // Mobilized LIMA bypass graft descending from left subclavian/chest wall into HuBMAP mid-LAD
+    const lima = new THREE.TubeGeometry(
       new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.022, 0.328, -0.015),
-        new THREE.Vector3(-0.052, 0.395, -0.008),
-        new THREE.Vector3(-0.068, 0.445, -0.004),
-      ]),
-      18,
-      0.016,
-      12,
-      false
-    );
-    const leftCarotid = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.012, 0.342, -0.024),
-        new THREE.Vector3(0.018, 0.415, -0.022),
-        new THREE.Vector3(0.022, 0.46, -0.02),
-      ]),
-      18,
-      0.0125,
-      12,
-      false
-    );
-    const leftSubclavian = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.045, 0.326, -0.045),
-        new THREE.Vector3(0.078, 0.39, -0.05),
-        new THREE.Vector3(0.095, 0.44, -0.055),
-      ]),
-      18,
-      0.013,
-      12,
-      false
-    );
-
-    // 2. Pulmonary Trunk bifurcating into Left & Right Pulmonary Arteries
-    const pulmonaryTrunk = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.045, 0.085, 0.088),
-        new THREE.Vector3(0.005, 0.185, 0.095),
-        new THREE.Vector3(0.068, 0.235, 0.052),
+        new THREE.Vector3(0.45, 0.95, -0.08),
+        new THREE.Vector3(0.48, 0.45, 0.36),
+        new THREE.Vector3(0.24, 0.05, 0.54),
+        new THREE.Vector3(-0.015, -0.26, 0.575),
       ]),
       32,
-      0.033,
-      18,
-      false
-    );
-    const leftPA = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.062, 0.232, 0.052),
-        new THREE.Vector3(0.145, 0.235, 0.015),
-        new THREE.Vector3(0.215, 0.215, -0.015),
-      ]),
-      22,
-      0.024,
-      14,
-      false
-    );
-    const rightPA = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.055, 0.228, 0.045),
-        new THREE.Vector3(-0.045, 0.225, -0.025),
-        new THREE.Vector3(-0.175, 0.215, -0.032),
-      ]),
-      24,
-      0.023,
-      14,
-      false
-    );
-
-    // 3. Superior & Inferior Vena Cava
-    const svc = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.115, 0.11, -0.012),
-        new THREE.Vector3(-0.125, 0.245, -0.018),
-        new THREE.Vector3(-0.135, 0.375, -0.02),
-      ]),
-      24,
-      0.03,
-      16,
-      false
-    );
-    const ivc = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.11, -0.04, -0.065),
-        new THREE.Vector3(-0.118, -0.175, -0.08),
-        new THREE.Vector3(-0.12, -0.255, -0.085),
-      ]),
-      18,
-      0.031,
-      16,
-      false
-    );
-
-    // 4. Epicardial Coronary Arterial Tree hugging the sculpted anterior myocardium
-    const lad = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.018, 0.125, 0.128),
-        new THREE.Vector3(0.026, 0.055, 0.162),
-        new THREE.Vector3(0.045, -0.025, 0.165),
-        new THREE.Vector3(0.068, -0.115, 0.145),
-        new THREE.Vector3(0.085, -0.195, 0.095),
-      ]),
-      36,
-      0.0085,
-      12,
-      false
-    );
-    const ladDiag1 = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.032, 0.025, 0.164),
-        new THREE.Vector3(0.095, -0.015, 0.155),
-        new THREE.Vector3(0.148, -0.075, 0.112),
-      ]),
-      20,
-      0.0055,
-      10,
-      false
-    );
-    const ladDiag2 = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.055, -0.065, 0.158),
-        new THREE.Vector3(0.115, -0.105, 0.128),
-        new THREE.Vector3(0.145, -0.15, 0.085),
-      ]),
-      18,
-      0.0045,
-      10,
-      false
-    );
-    const lcx = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.022, 0.122, 0.122),
-        new THREE.Vector3(0.112, 0.095, 0.115),
-        new THREE.Vector3(0.175, 0.045, 0.045),
-        new THREE.Vector3(0.162, -0.025, -0.065),
-      ]),
-      28,
-      0.0072,
-      10,
-      false
-    );
-    const rca = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.02, 0.115, 0.132),
-        new THREE.Vector3(-0.105, 0.065, 0.142),
-        new THREE.Vector3(-0.152, -0.018, 0.108),
-        new THREE.Vector3(-0.132, -0.11, 0.048),
-        new THREE.Vector3(-0.055, -0.165, -0.042),
-      ]),
-      32,
-      0.0078,
-      12,
-      false
-    );
-    const greatCardiacVein = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.074, -0.17, 0.105),
-        new THREE.Vector3(0.058, -0.08, 0.152),
-        new THREE.Vector3(0.042, 0.015, 0.166),
-        new THREE.Vector3(0.095, 0.088, 0.125),
-        new THREE.Vector3(0.155, 0.058, 0.032),
-      ]),
-      32,
-      0.006,
-      10,
-      false
-    );
-
-    // Optional LIMA (Left Internal Mammary Artery) Bypass Graft to mid-LAD
-    const limaGraft = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.082, 0.36, -0.035),
-        new THREE.Vector3(0.145, 0.24, 0.095),
-        new THREE.Vector3(0.125, 0.11, 0.175),
-        new THREE.Vector3(0.068, -0.01, 0.18),
-        new THREE.Vector3(0.048, -0.038, 0.168),
-      ]),
-      32,
-      0.0072,
+      0.026,
       12,
       false
     );
 
     return {
-      ventricles,
-      aorta,
-      brachiocephalic,
-      leftCarotid,
-      leftSubclavian,
-      pulmonaryTrunk,
-      leftPA,
-      rightPA,
-      svc,
-      ivc,
-      lad,
-      ladDiag1,
-      ladDiag2,
-      lcx,
-      rca,
-      greatCardiacVein,
-      limaGraft,
+      chambersGeo: rawChambers ? cloneWithSphericalUVs(rawChambers) : null,
+      vesselsGeo: rawVessels ? rawVessels.clone() : null,
+      coronariesGeo: rawCoronaries ? rawCoronaries.clone() : null,
+      limaGraftGeo: lima,
     };
-  }, []);
+  }, [gltf.nodes]);
 
-  // Physiologically timed dual-phase cardiac cycle
+  // Physiologically timed dual-phase cardiac cycle applied to real HuBMAP anatomy
   useFrame((state) => {
     if (bpm <= 0) return;
     const t = state.clock.getElapsedTime();
     const freq = bpm / 60;
     const cycle = (t * freq) % 1;
+    const amp = stabilized ? 0.18 : 1.0;
 
-    const amp = stabilized ? 0.22 : 1.0;
+    // QRS ventricular systolic contraction + subtle physiological apical twist
+    const ventSystole = Math.exp(-Math.pow((cycle - 0.26) / 0.06, 2)) * 0.048 * amp;
+    // Early diastolic relaxation rebound
+    const diastolicFill = Math.exp(-Math.pow((cycle - 0.52) / 0.11, 2)) * 0.016 * amp;
+    // Post-QRS aortic Windkessel elastic pulse
+    const aorticPulse = Math.exp(-Math.pow((cycle - 0.33) / 0.072, 2)) * 0.036 * amp;
 
-    // P-wave: Atrial systole (~0.08-0.18)
-    const atrialPulse = Math.exp(-Math.pow((cycle - 0.12) / 0.045, 2)) * 0.048 * amp;
-    // QRS complex: Ventricular systolic squeeze (~0.22-0.38) + subtle apical twist
-    const ventSystole = Math.exp(-Math.pow((cycle - 0.28) / 0.062, 2)) * 0.052 * amp;
-    // Dicrotic notch / aortic root elastic expansion (~0.32-0.46)
-    const aorticPulse = Math.exp(-Math.pow((cycle - 0.34) / 0.075, 2)) * 0.038 * amp;
+    const net = ventSystole - diastolicFill;
 
-    if (ventriclesRef.current) {
-      ventriclesRef.current.scale.set(
-        1 - ventSystole * 0.85,
-        1 - ventSystole * 0.45,
-        1 - ventSystole * 0.72
+    if (chambersGroupRef.current) {
+      chambersGroupRef.current.scale.set(
+        1 - net * 0.82,
+        1 - net * 0.42,
+        1 - net * 0.72
       );
-      ventriclesRef.current.rotation.y = ventSystole * 0.75;
+      chambersGroupRef.current.rotation.y = ventSystole * 0.62;
     }
-    if (atriaRef.current) {
-      atriaRef.current.scale.setScalar(1 - atrialPulse);
-    }
-    if (aortaRef.current) {
-      aortaRef.current.scale.set(1 + aorticPulse, 1, 1 + aorticPulse);
+    if (vesselsGroupRef.current) {
+      vesselsGroupRef.current.scale.set(
+        1 + aorticPulse * 0.85,
+        1 + aorticPulse * 0.25,
+        1 + aorticPulse * 0.85
+      );
     }
   });
 
   const isHolo = visualStyle === 'holographic';
   const translucent = isHolo || xrayMode;
-  const perfusionFactor = Math.max(0, Math.min(1, perfusionPct / 100));
+  const perfusion = Math.max(0, Math.min(1, perfusionPct / 100));
 
-  const arteryColor = isHolo ? '#38bdf8' : '#b91c1c';
-  const veinColor = isHolo ? '#0284c7' : '#2563eb';
-  const paColor = isHolo ? '#2dd4bf' : '#4f46e5';
-  const coronaryColor = isHolo
-    ? '#00E5FF'
-    : perfusionFactor > 0.7
-      ? '#ef4444'
-      : '#b91c1c';
+  if (!chambersGeo || !vesselsGeo || !coronariesGeo) {
+    return (
+      <ProceduralHeartFallback
+        visualStyle={visualStyle}
+        xrayMode={xrayMode}
+        bpm={bpm}
+        stabilized={stabilized}
+        scale={scale}
+      />
+    );
+  }
 
   return (
-    <group scale={scale}>
-      {/* ==================== SCULPTED VENTRICLES + CORONARY TREE ==================== */}
-      <group ref={ventriclesRef}>
-        <mesh geometry={geometries.ventricles} castShadow receiveShadow>
+    <group scale={scale * HUBMAP_HEART_NORM_SCALE}>
+      {/* ==================== REAL HuBMAP CHAMBERS + LOCKED EPICARDIAL CORONARIES ==================== */}
+      <group ref={chambersGroupRef}>
+        <mesh geometry={chambersGeo} castShadow receiveShadow>
           {isHolo ? (
             <meshPhysicalMaterial
-              color="#0ea5e9"
-              emissive="#0369a1"
-              emissiveIntensity={0.44}
-              roughness={0.12}
-              metalness={0.18}
-              transmission={0.58}
-              thickness={1.1}
-              ior={1.38}
+              color="#9bc4e8"
+              emissive="#073452"
+              emissiveIntensity={0.32}
+              roughness={0.08}
+              metalness={0.04}
+              transmission={0.84}
+              thickness={1.7}
+              ior={1.44}
+              attenuationColor="#0a3a66"
+              attenuationDistance={1.35}
               clearcoat={1}
+              clearcoatRoughness={0.05}
               transparent
-              opacity={0.84}
+              opacity={0.94}
+            />
+          ) : xrayMode ? (
+            <meshPhysicalMaterial
+              color="#38bdf8"
+              emissive="#0369a1"
+              emissiveIntensity={0.28}
+              roughness={0.18}
+              metalness={0.06}
+              clearcoat={0.9}
+              transparent
+              opacity={0.24}
+              depthWrite={false}
             />
           ) : (
             <meshPhysicalMaterial
               map={map}
               bumpMap={bumpMap}
-              bumpScale={0.008}
-              color="#b5333f"
-              roughness={0.24}
-              metalness={0.04}
-              clearcoat={0.86}
-              clearcoatRoughness={0.16}
-              transparent={translucent}
-              opacity={xrayMode ? 0.36 : 1}
+              bumpScale={0.022}
+              color="#ad2b38"
+              roughness={0.23}
+              metalness={0.03}
+              clearcoat={0.9}
+              clearcoatRoughness={0.14}
+              sheen={0.45}
+              sheenRoughness={0.45}
+              sheenColor="#f43f5e"
             />
           )}
         </mesh>
 
-        {/* Holographic Inner Structural Wireframe (Hero or X-Ray mode) */}
-        {translucent && (
-          <mesh geometry={geometries.ventricles} scale={0.96}>
-            <meshBasicMaterial
-              color={isHolo ? '#00E5FF' : '#38bdf8'}
-              wireframe
-              transparent
-              opacity={isHolo ? 0.14 : 0.1}
-            />
+        {/* Subtle Diagnostic Wireframe Overlay in X-Ray mode */}
+        {xrayMode && !isHolo && (
+          <mesh geometry={chambersGeo} scale={0.985}>
+            <meshBasicMaterial color="#38bdf8" wireframe transparent opacity={0.08} />
           </mesh>
         )}
 
-        {/* Internal Cardiac Valve Annuli (Aortic, Mitral, Tricuspid, Pulmonary — Visible in X-Ray / Holo) */}
+        {/* Internal Cardiac Valve Annuli (Aortic, Mitral, Tricuspid, Pulmonary) aligned to HuBMAP valve plane */}
         {translucent && (
-          <group position={[0, 0.085, 0.01]}>
+          <group position={[0.04, 0.06, 0.02]}>
             {[
-              { pos: [0.015, 0.015, 0.015] as [number, number, number], r: 0.026, color: '#F43F5E' }, // Aortic
-              { pos: [0.062, -0.015, -0.018] as [number, number, number], r: 0.032, color: '#10B981' }, // Mitral
-              { pos: [-0.055, -0.018, 0.02] as [number, number, number], r: 0.034, color: '#38BDF8' }, // Tricuspid
-              { pos: [-0.025, 0.032, 0.055] as [number, number, number], r: 0.025, color: '#A78BFA' }, // Pulmonary
+              { pos: [-0.04, 0.08, 0.04] as [number, number, number], r: 0.105, color: '#F43F5E' }, // Aortic
+              { pos: [0.22, -0.04, -0.06] as [number, number, number], r: 0.135, color: '#10B981' }, // Mitral
+              { pos: [-0.22, -0.08, 0.08] as [number, number, number], r: 0.145, color: '#38BDF8' }, // Tricuspid
+              { pos: [-0.14, 0.14, 0.22] as [number, number, number], r: 0.1, color: '#A78BFA' }, // Pulmonary
             ].map((val, idx) => (
-              <mesh key={idx} position={val.pos} rotation={[Math.PI * 0.45, 0.15, 0]}>
-                <torusGeometry args={[val.r, 0.0045, 10, 24]} />
+              <mesh key={idx} position={val.pos} rotation={[Math.PI * 0.45, 0.18, 0]}>
+                <torusGeometry args={[val.r, 0.018, 12, 28]} />
                 <meshStandardMaterial
                   color={val.color}
                   emissive={val.color}
-                  emissiveIntensity={1.5}
+                  emissiveIntensity={isHolo ? 0.9 : 1.6}
+                  transparent={isHolo}
+                  opacity={isHolo ? 0.45 : 0.95}
                 />
               </mesh>
             ))}
           </group>
         )}
 
-        {/* Epicardial Coronary Arterial Tree */}
-        <mesh geometry={geometries.lad}>
-          <meshStandardMaterial
-            color={coronaryColor}
-            emissive={isHolo ? '#00E5FF' : perfusionFactor > 0.7 ? '#dc2626' : '#450a0a'}
-            emissiveIntensity={isHolo ? 1.5 : 0.35 + perfusionFactor * 0.4}
-            roughness={0.22}
-          />
-        </mesh>
-        <mesh geometry={geometries.ladDiag1}>
-          <meshStandardMaterial
-            color={coronaryColor}
-            emissive={isHolo ? '#00E5FF' : '#991b1b'}
-            emissiveIntensity={isHolo ? 1.2 : 0.3}
-            roughness={0.25}
-          />
-        </mesh>
-        <mesh geometry={geometries.ladDiag2}>
-          <meshStandardMaterial
-            color={coronaryColor}
-            emissive={isHolo ? '#00E5FF' : '#991b1b'}
-            emissiveIntensity={isHolo ? 1.1 : 0.25}
-            roughness={0.25}
-          />
-        </mesh>
-        <mesh geometry={geometries.lcx}>
-          <meshStandardMaterial
-            color={coronaryColor}
-            emissive={isHolo ? '#14B8A6' : '#991b1b'}
-            emissiveIntensity={isHolo ? 1.2 : 0.3}
-            roughness={0.24}
-          />
-        </mesh>
-        <mesh geometry={geometries.rca}>
-          <meshStandardMaterial
-            color={isHolo ? '#10B981' : '#dc2626'}
-            emissive={isHolo ? '#10B981' : '#991b1b'}
-            emissiveIntensity={isHolo ? 1.3 : 0.3}
-            roughness={0.24}
-          />
+        {/* REAL HuBMAP 17,100-Vertex Epicardial Coronary Arterial & Venous Tree */}
+        <mesh geometry={coronariesGeo} castShadow>
+          {isHolo ? (
+            <meshPhysicalMaterial
+              color="#e0f2fe"
+              emissive="#38bdf8"
+              emissiveIntensity={0.48}
+              roughness={0.14}
+              metalness={0.22}
+              clearcoat={1}
+            />
+          ) : (
+            <meshPhysicalMaterial
+              color={perfusion > 0.7 ? '#ef4444' : '#991b1b'}
+              emissive={perfusion > 0.7 ? '#dc2626' : '#450a0a'}
+              emissiveIntensity={xrayMode ? 0.85 : 0.25 + perfusion * 0.45}
+              roughness={0.2}
+              clearcoat={0.92}
+            />
+          )}
         </mesh>
 
-        {/* Great Cardiac Vein */}
-        <mesh geometry={geometries.greatCardiacVein}>
-          <meshStandardMaterial
-            color={isHolo ? '#38BDF8' : '#1d4ed8'}
-            emissive={isHolo ? '#0284c7' : '#1e3a8a'}
-            emissiveIntensity={isHolo ? 0.9 : 0.2}
-            roughness={0.28}
-          />
-        </mesh>
-
-        {/* Optional Focal Atherosclerotic Stenosis Plaque on Mid-LAD */}
+        {/* Optional Focal Mid-LAD Atherosclerotic Stenosis Plaque on exact HuBMAP LAD surface */}
         {showStenosis && (
-          <mesh position={[0.036, 0.015, 0.165]} rotation={[0.1, 0.2, -0.25]}>
-            <capsuleGeometry args={[0.0115, 0.022, 8, 16]} />
+          <mesh position={[-0.015, -0.255, 0.568]} rotation={[0.15, 0.22, -0.18]}>
+            <capsuleGeometry args={[0.042, 0.085, 10, 18]} />
             <meshStandardMaterial
               color="#eab308"
               emissive="#ca8a04"
-              emissiveIntensity={0.6}
-              roughness={0.35}
+              emissiveIntensity={0.65}
+              roughness={0.32}
             />
           </mesh>
         )}
 
-        {/* Optional Mobilized LIMA Graft Anastomosed to Mid-LAD */}
+        {/* Optional Mobilized LIMA Bypass Graft Anastomosed to HuBMAP Mid-LAD */}
         {showLimaGraft && (
-          <mesh geometry={geometries.limaGraft}>
+          <mesh geometry={limaGraftGeo}>
             <meshPhysicalMaterial
               color="#ef4444"
               emissive="#dc2626"
-              emissiveIntensity={0.45 + perfusionFactor * 0.45}
+              emissiveIntensity={0.45 + perfusion * 0.45}
               roughness={0.2}
-              clearcoat={0.85}
+              clearcoat={0.9}
             />
           </mesh>
         )}
       </group>
 
-      {/* ==================== RIGHT & LEFT ATRIA + AURICLES ==================== */}
-      <group ref={atriaRef}>
-        {/* Right Atrium & Pectinate Auricle */}
-        <mesh position={[-0.115, 0.088, 0.02]} scale={[0.92, 0.98, 0.92]}>
-          <sphereGeometry args={[0.095, 32, 24]} />
-          <meshPhysicalMaterial
-            color={isHolo ? '#14b8a6' : '#881b2c'}
-            emissive={isHolo ? '#0f766e' : '#3b0712'}
-            emissiveIntensity={isHolo ? 0.38 : 0.15}
-            roughness={0.22}
-            clearcoat={0.85}
-            transparent={translucent}
-            opacity={isHolo ? 0.82 : xrayMode ? 0.38 : 1}
-          />
-        </mesh>
-        {/* Right Auricular Appendage overlapping aortic root */}
-        <mesh position={[-0.068, 0.132, 0.095]} rotation={[0.2, 0.4, -0.45]} scale={[1.35, 0.65, 0.72]}>
-          <sphereGeometry args={[0.044, 20, 16]} />
-          <meshPhysicalMaterial
-            color={isHolo ? '#2dd4bf' : '#9f1239'}
-            roughness={0.24}
-            clearcoat={0.85}
-            transparent={translucent}
-            opacity={isHolo ? 0.8 : xrayMode ? 0.4 : 1}
-          />
-        </mesh>
-
-        {/* Left Atrium (Posterior-Superior) & Left Auricle */}
-        <mesh position={[0.075, 0.125, -0.055]} scale={[1.1, 0.88, 0.88]}>
-          <sphereGeometry args={[0.088, 28, 22]} />
-          <meshPhysicalMaterial
-            color={isHolo ? '#0284c7' : '#991b2e'}
-            emissive={isHolo ? '#0369a1' : '#3b0712'}
-            emissiveIntensity={isHolo ? 0.35 : 0.15}
-            roughness={0.22}
-            clearcoat={0.85}
-            transparent={translucent}
-            opacity={isHolo ? 0.82 : xrayMode ? 0.38 : 1}
-          />
-        </mesh>
-        <mesh position={[0.128, 0.128, 0.042]} rotation={[0.1, -0.3, 0.35]} scale={[1.2, 0.62, 0.68]}>
-          <sphereGeometry args={[0.038, 18, 14]} />
-          <meshPhysicalMaterial
-            color={isHolo ? '#38bdf8' : '#a82235'}
-            roughness={0.25}
-            clearcoat={0.85}
-            transparent={translucent}
-            opacity={isHolo ? 0.8 : xrayMode ? 0.4 : 1}
-          />
-        </mesh>
-      </group>
-
-      {/* ==================== GREAT VESSELS ==================== */}
-      <group>
-        {/* Aorta + 3 Supra-Aortic Arch Branches */}
-        <mesh ref={aortaRef} geometry={geometries.aorta} castShadow>
-          <meshPhysicalMaterial
-            color={arteryColor}
-            emissive={isHolo ? '#0284c7' : '#450a0a'}
-            emissiveIntensity={isHolo ? 0.45 : 0.2}
-            roughness={0.18}
-            clearcoat={0.9}
-            transparent={isHolo}
-            opacity={isHolo ? 0.9 : 1}
-          />
-        </mesh>
-        {[geometries.brachiocephalic, geometries.leftCarotid, geometries.leftSubclavian].map((g, i) => (
-          <mesh key={i} geometry={g}>
+      {/* ==================== REAL HuBMAP GREAT VESSELS (Aorta, Arch Branches, PA, SVC/IVC) ==================== */}
+      <group ref={vesselsGroupRef}>
+        <mesh geometry={vesselsGeo} castShadow receiveShadow>
+          {isHolo ? (
             <meshPhysicalMaterial
-              color={arteryColor}
-              emissive={isHolo ? '#0284c7' : '#450a0a'}
-              emissiveIntensity={isHolo ? 0.4 : 0.18}
+              color="#dbeafe"
+              emissive="#0c4a6e"
+              emissiveIntensity={0.25}
+              roughness={0.09}
+              metalness={0.06}
+              transmission={0.8}
+              thickness={1.25}
+              ior={1.4}
+              attenuationColor="#1e3a5f"
+              attenuationDistance={1.8}
+              clearcoat={1}
+              clearcoatRoughness={0.05}
+              transparent
+              opacity={0.9}
+            />
+          ) : xrayMode ? (
+            <meshPhysicalMaterial
+              color="#fb7185"
+              emissive="#9f1239"
+              emissiveIntensity={0.45}
               roughness={0.2}
               clearcoat={0.9}
-              transparent={isHolo}
-              opacity={isHolo ? 0.88 : 1}
+              transparent
+              opacity={0.78}
             />
-          </mesh>
-        ))}
-
-        {/* Pulmonary Trunk + Left & Right Pulmonary Arteries */}
-        {[geometries.pulmonaryTrunk, geometries.leftPA, geometries.rightPA].map((g, i) => (
-          <mesh key={i} geometry={g}>
+          ) : (
             <meshPhysicalMaterial
-              color={paColor}
-              emissive={isHolo ? '#0d9488' : '#1e1b4b'}
-              emissiveIntensity={isHolo ? 0.4 : 0.22}
-              roughness={0.22}
-              clearcoat={0.85}
-              transparent={isHolo}
-              opacity={isHolo ? 0.86 : 1}
+              color="#b52a3b"
+              emissive="#3f0812"
+              emissiveIntensity={0.18}
+              roughness={0.21}
+              metalness={0.04}
+              clearcoat={0.92}
+              clearcoatRoughness={0.14}
+              sheen={0.35}
+              sheenColor="#fda4af"
             />
-          </mesh>
-        ))}
-
-        {/* Superior & Inferior Vena Cava */}
-        {[geometries.svc, geometries.ivc].map((g, i) => (
-          <mesh key={i} geometry={g}>
-            <meshPhysicalMaterial
-              color={veinColor}
-              emissive={isHolo ? '#0369a1' : '#172554'}
-              emissiveIntensity={isHolo ? 0.38 : 0.2}
-              roughness={0.22}
-              clearcoat={0.82}
-              transparent={isHolo}
-              opacity={isHolo ? 0.86 : 1}
-            />
-          </mesh>
-        ))}
+          )}
+        </mesh>
       </group>
     </group>
   );
 }
+
+/**
+ * Lightweight instant fallback while cardiac-hero.glb decodes (~25 ms) or if offline/unavailable.
+ */
+function ProceduralHeartFallback({
+  visualStyle = 'clinical',
+  xrayMode = false,
+  bpm = 72,
+  stabilized = false,
+  scale = 1,
+}: AnatomicalHeartProps) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame((state) => {
+    if (!ref.current || bpm <= 0) return;
+    const cycle = (state.clock.getElapsedTime() * (bpm / 60)) % 1;
+    const beat = Math.exp(-Math.pow((cycle - 0.26) / 0.06, 2)) * 0.04 * (stabilized ? 0.2 : 1);
+    ref.current.scale.setScalar(1 - beat);
+  });
+
+  const isHolo = visualStyle === 'holographic';
+  return (
+    <group scale={scale}>
+      <group ref={ref}>
+        <mesh position={[0.04, -0.06, 0]} scale={[0.92, 1.28, 0.82]} rotation={[0, 0, -0.18]}>
+          <sphereGeometry args={[0.18, 36, 28]} />
+          <meshPhysicalMaterial
+            color={isHolo ? '#7dd3fc' : '#a62634'}
+            roughness={isHolo ? 0.12 : 0.24}
+            clearcoat={0.95}
+            transparent={isHolo || xrayMode}
+            opacity={isHolo ? 0.72 : xrayMode ? 0.3 : 1}
+          />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+/**
+ * High-detail beating 3D human heart powered by the real HuBMAP Human Reference Atlas
+ * (Female v1.3 Heart + Blood Vasculature, CC-BY-4.0) with wet clinical PBR & crystal glass styles.
+ */
+export function AnatomicalHeart3D(props: AnatomicalHeartProps) {
+  const fallback = <ProceduralHeartFallback {...props} />;
+  return (
+    <HeartErrorBoundary fallback={fallback}>
+      <Suspense fallback={fallback}>
+        <HuBMAPHeartMesh {...props} />
+      </Suspense>
+    </HeartErrorBoundary>
+  );
+}
+
+useGLTF.preload(HUBMAP_MODEL_PATH, false, true);

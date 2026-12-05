@@ -1,9 +1,10 @@
 import { useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls, Environment } from '@react-three/drei';
+import { OrbitControls } from '@react-three/drei';
 import type * as THREE from 'three';
 import type { OperationModuleSpec } from '@astra/simulation-engine';
 import { AnatomicalHeart3D } from './AnatomicalHeart3D';
+import { LocalStudioEnvironment } from './LocalStudioEnvironment';
 
 function PreviewMesh({ kind }: { kind: OperationModuleSpec['previewAnatomy'] }) {
   const ref = useRef<THREE.Group>(null);
@@ -15,8 +16,8 @@ function PreviewMesh({ kind }: { kind: OperationModuleSpec['previewAnatomy'] }) 
 
   if (kind === 'heart') {
     return (
-      <group ref={ref} position={[0, -0.18, 0]}>
-        <AnatomicalHeart3D visualStyle="clinical" bpm={72} showStenosis scale={2.45} />
+      <group ref={ref} position={[0, -0.04, 0]}>
+        <AnatomicalHeart3D visualStyle="clinical" bpm={72} showStenosis scale={2.85} />
       </group>
     );
   }
@@ -106,7 +107,7 @@ export function ModulePreview3D({ kind }: { kind: OperationModuleSpec['previewAn
         <ambientLight intensity={0.6} />
         <directionalLight position={[4, 6, 4]} intensity={2.0} />
         <pointLight position={[-3, 2, 3]} intensity={1.1} color="#00E5FF" />
-        <Environment preset="studio" environmentIntensity={0.35} />
+        <LocalStudioEnvironment intensity={0.65} />
         <PreviewMesh kind={kind} />
         <OrbitControls enableZoom={false} enablePan={false} />
       </Canvas>
