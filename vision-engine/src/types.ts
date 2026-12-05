@@ -72,6 +72,8 @@ export interface ExtractedHandFeatures {
   framingValid: boolean;
   /** True when apparentScale sits within safe working distance bounds */
   scaleValid: boolean;
+  /** Explicit distance guidance for calibration UX */
+  scaleStatus: 'optimal' | 'too_close' | 'too_far';
   /** Full 21 landmarks retained for local skeleton overlay rendering */
   landmarks: Landmark3D[];
 }
@@ -199,6 +201,9 @@ export interface CalibrationWizardState {
   leftDetected: boolean;
   rightDetected: boolean;
   framingOk: boolean;
+  scaleStatus: 'optimal' | 'too_close' | 'too_far';
+  livePinchRatio: number | null;
+  liveScale: number | null;
   lightingScore: number;
   stableHoldMs: number;
   requiredHoldMs: number;

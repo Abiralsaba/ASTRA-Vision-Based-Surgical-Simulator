@@ -252,11 +252,13 @@ export function extractHandFeatures(
   // 5. Finger curl states
   const fingers = computeFingerStates(lms, aspectRatio);
 
-  // 6. Framing and working-distance quality gates
+  // 6. Framing and working-distance quality gates tuned for real MacBook/desktop webcams
   const framingValid = lms.every(
-    (lm) => lm.x >= 0.04 && lm.x <= 0.96 && lm.y >= 0.04 && lm.y <= 0.96
+    (lm) => lm.x >= 0.02 && lm.x <= 0.98 && lm.y >= 0.02 && lm.y <= 0.98
   );
-  const scaleValid = apparentScale >= 0.045 && apparentScale <= 0.36;
+  const scaleStatus: 'optimal' | 'too_close' | 'too_far' =
+    apparentScale < 0.038 ? 'too_far' : apparentScale > 0.58 ? 'too_close' : 'optimal';
+  const scaleValid = scaleStatus === 'optimal';
 
   return {
     side,
@@ -272,6 +274,7 @@ export function extractHandFeatures(
     fingers,
     framingValid,
     scaleValid,
+    scaleStatus,
     landmarks: lms,
   };
 }

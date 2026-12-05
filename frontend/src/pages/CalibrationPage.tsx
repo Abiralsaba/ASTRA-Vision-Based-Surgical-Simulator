@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Camera,
   CheckCircle2,
+  Crosshair,
   Hand,
   RefreshCw,
   Sliders,
@@ -28,7 +29,7 @@ const STEP_LABELS = [
   { key: 'CAMERA_CHECK', label: '1. Camera & Light' },
   { key: 'NEUTRAL_POSE', label: '2. Open Hand Baseline' },
   { key: 'PINCH_POSE', label: '3. Pinch Threshold' },
-  { key: 'SENSITIVITY_CHECK', label: '4. Sensitivity & Filter' },
+  { key: 'SENSITIVITY_CHECK', label: '4. Live Verify & Tune' },
 ];
 
 export function CalibrationPage() {
@@ -41,8 +42,8 @@ export function CalibrationPage() {
   const { calibration, setCalibration } = useAstraStore();
   const { videoRef, latestRef, telemetry, retryCamera } = useHandTracking(true);
 
-  const wizardRef = useRef<CalibrationWizardEngine>(new CalibrationWizardEngine(1400));
-  const extractorRef = useRef<DualHandVisionPipeline>(new DualHandVisionPipeline());
+  const wizardRef = useRef<CalibrationWizardEngine>(new CalibrationWizardEngine(1300));
+  const extractorRef = useRef<DualHandVisionPipeline>(new DualHandVisionPipeline({ calibration }));
 
   const [sensitivity, setSensitivity] = useState(calibration.sensitivity);
   const [depthSensitivity, setDepthSensitivity] = useState(calibration.depthSensitivity);
@@ -56,9 +57,12 @@ export function CalibrationPage() {
     leftDetected: false,
     rightDetected: false,
     framingOk: false,
+    scaleStatus: 'optimal',
+    livePinchRatio: null,
+    liveScale: null,
     lightingScore: 0.85,
     stableHoldMs: 0,
-    requiredHoldMs: 1400,
+    requiredHoldMs: 1300,
     profile: null,
   });
 
@@ -68,6 +72,20 @@ export function CalibrationPage() {
     leftPinch: boolean;
     rightPinch: boolean;
   }>({ left: [], right: [], leftPinch: false, rightPinch: false });
+
+  // Interactive Step 4 live verification test reticle state
+  const [testReticle, setTestReticle] = useState({
+    xPct: 50,
+    yPct: 50,
+    pinching: false,
+    targetGrabbed: false,
+    verifiedCount: 0,
+  });
+  const targetSlotRef = useRef({ xPct: 30, yPct: 50 });
+
+  useEffect(() => {
+    extractorRef.current.setAspectRatio(telemetry.videoAspect);
+  }, [telemetry.videoAspect]);
 
   useEffect(() => {
     wizardRef.current.setCameraStatus(telemetry.cameraStatus === 'ready', telemetry.lightingScore);
@@ -80,20 +98,73 @@ export function CalibrationPage() {
   useEffect(() => {
     let mounted = true;
     let raf = 0;
+    let lastUi = 0;
 
     const tick = () => {
       raf = requestAnimationFrame(tick);
       if (!mounted) return;
       const now = performance.now();
-      const raw = extractorRef.current.extractRawFeatures(latestRef.current.detections, now);
+      const dets = latestRef.current.detections;
+      const raw = extractorRef.current.extractRawFeatures(dets, now);
       const next = wizardRef.current.update(raw.left, raw.right, now, false);
-      setWizardState(next);
-      setOverlayHands({
-        left: raw.left?.landmarks ?? [],
-        right: raw.right?.landmarks ?? [],
-        leftPinch: Boolean(raw.left && raw.left.normalizedPinchRatio < 0.36),
-        rightPinch: Boolean(raw.right && raw.right.normalizedPinchRatio < 0.36),
-      });
+
+      if (next.profile) {
+        extractorRef.current.setCalibration(next.profile);
+      }
+
+      // Run Step 4 live calibration sandbox test using the freshly calibrated profile
+      if (next.step === 'SENSITIVITY_CHECK' && next.profile) {
+        const frame = extractorRef.current.processFrame(
+          dets,
+          { left: [], right: [] },
+          now,
+          latestRef.current.inferenceMs,
+          'webcam'
+        );
+        const active = frame.right.confidence >= frame.left.confidence ? frame.right : frame.left;
+        if (!active.isFrozen && active.confidence > 0.5) {
+          const xPct = Math.max(8, Math.min(92, 50 + (active.worldPosition.x / 0.55) * 44));
+          const yPct = Math.max(10, Math.min(90, 50 - (active.worldPosition.y / 0.4) * 42));
+          const pinching = active.instrumentActionActive;
+
+          setTestReticle((prev) => {
+            const distToTarget = Math.hypot(xPct - targetSlotRef.current.xPct, yPct - targetSlotRef.current.yPct);
+            const distToGoal = Math.hypot(xPct - 74, yPct - 50);
+            let targetGrabbed = prev.targetGrabbed;
+            let verifiedCount = prev.verifiedCount;
+
+            if (!targetGrabbed && pinching && distToTarget < 14) {
+              targetGrabbed = true;
+            } else if (targetGrabbed && !pinching) {
+              targetGrabbed = false;
+              if (distToGoal < 16) {
+                verifiedCount += 1;
+                targetSlotRef.current = { xPct: 26, yPct: 32 + (verifiedCount % 3) * 18 };
+              }
+            }
+            return { xPct, yPct, pinching, targetGrabbed, verifiedCount };
+          });
+        }
+      }
+
+      if (now - lastUi >= 45) {
+        lastUi = now;
+        setWizardState(next);
+        setOverlayHands({
+          left: raw.left?.landmarks ?? [],
+          right: raw.right?.landmarks ?? [],
+          leftPinch: Boolean(
+            raw.left &&
+              raw.left.normalizedPinchRatio <
+                (next.profile?.hands.left.pinchActivateThreshold ?? 0.34)
+          ),
+          rightPinch: Boolean(
+            raw.right &&
+              raw.right.normalizedPinchRatio <
+                (next.profile?.hands.right.pinchActivateThreshold ?? 0.34)
+          ),
+        });
+      }
     };
 
     raf = requestAnimationFrame(tick);
@@ -120,6 +191,8 @@ export function CalibrationPage() {
     navigate(`/simulate/${moduleId}?mode=${mode}`);
   };
 
+  const activeProfile = wizardState.profile;
+
   return (
     <div className="min-h-screen bg-[#050811] pt-24 pb-16">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
@@ -131,7 +204,7 @@ export function CalibrationPage() {
             <ArrowLeft className="h-3.5 w-3.5" /> Back to {mod?.title ?? 'Briefing'}
           </Link>
           <span className="font-mono-tech rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-[11px] text-cyan-300">
-            100% LOCAL WEBCAM CALIBRATION · ZERO VIDEO UPLOAD
+            100% LOCAL WEBCAM CALIBRATION · PIXEL-MATCHED LANDMARKS
           </span>
         </div>
 
@@ -162,87 +235,100 @@ export function CalibrationPage() {
 
         {/* Main Split Layout */}
         <div className="mt-6 grid gap-6 lg:grid-cols-12">
-          {/* Left 7 Cols: Mirrored Live Webcam + 21-Landmark Overlay */}
+          {/* Left 7 Cols: Exact-Aspect Mirrored Webcam + 1:1 Aligned 21-Landmark Overlay */}
           <div className="astra-glass overflow-hidden rounded-3xl p-4 lg:col-span-7">
-            <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-slate-800 bg-[#03060d]">
-              <video
-                ref={videoRef}
-                playsInline
-                muted
-                className="h-full w-full -scale-x-100 object-cover opacity-90"
-              />
-              <div className="absolute inset-0">
-                <HandOverlayCanvas
-                  leftLandmarks={overlayHands.left}
-                  rightLandmarks={overlayHands.right}
-                  leftPinching={overlayHands.leftPinch}
-                  rightPinching={overlayHands.rightPinch}
-                  showSafeBox
+            <div className="flex w-full items-center justify-center rounded-2xl border border-slate-800 bg-[#03060d] overflow-hidden">
+              <div
+                className="relative w-full"
+                style={{ aspectRatio: `${telemetry.videoAspect}` }}
+              >
+                <video
+                  ref={videoRef}
+                  playsInline
+                  muted
+                  className="h-full w-full -scale-x-100 object-fill opacity-90"
                 />
-              </div>
-
-              {/* Camera Status / Error Overlay */}
-              {telemetry.cameraStatus !== 'ready' && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/85 p-6 text-center backdrop-blur-sm">
-                  {telemetry.cameraStatus === 'requesting' || telemetry.cameraStatus === 'loading_model' ? (
-                    <>
-                      <Camera className="h-10 w-10 animate-pulse text-cyan-400" />
-                      <p className="font-display mt-3 text-base font-semibold text-white">
-                        {telemetry.cameraStatus === 'requesting'
-                          ? 'Requesting Webcam Permission...'
-                          : 'Loading Self-Hosted MediaPipe WASM Model...'}
-                      </p>
-                      <p className="mt-1 text-xs text-slate-400">
-                        Running strictly inside an isolated local browser Web Worker.
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <AlertCircle className="h-10 w-10 text-amber-400" />
-                      <p className="font-display mt-3 text-base font-semibold text-white">
-                        Webcam Unavailable
-                      </p>
-                      <p className="mt-1 max-w-md text-xs text-slate-300">
-                        {telemetry.errorMessage}
-                      </p>
-                      <div className="mt-4 flex flex-wrap justify-center gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => void retryCamera()}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" /> Retry Camera
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleQuickDefaultLaunch}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-200 hover:border-cyan-400/50"
-                        >
-                          Continue with Synthetic / Pointer Fallback
-                        </button>
-                      </div>
-                    </>
-                  )}
+                <div className="absolute inset-0">
+                  <HandOverlayCanvas
+                    leftLandmarks={overlayHands.left}
+                    rightLandmarks={overlayHands.right}
+                    leftPinching={overlayHands.leftPinch}
+                    rightPinching={overlayHands.rightPinch}
+                    showSafeBox
+                  />
                 </div>
-              )}
 
-              {/* Bottom Telemetry Strip */}
-              <div className="absolute right-3 bottom-3 left-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-950/80 px-3 py-2 font-mono-tech text-[11px] backdrop-blur-md">
-                <div className="flex items-center gap-3">
-                  <span className={wizardState.leftDetected ? 'text-cyan-300' : 'text-slate-500'}>
-                    ● LEFT {wizardState.leftDetected ? 'LOCKED' : '—'}
-                  </span>
-                  <span className={wizardState.rightDetected ? 'text-teal-300' : 'text-slate-500'}>
-                    ● RIGHT {wizardState.rightDetected ? 'LOCKED' : '—'}
-                  </span>
-                </div>
-                <div className="flex items-center gap-3 text-slate-300">
-                  <span className="inline-flex items-center gap-1">
-                    <Sun className="h-3.5 w-3.5 text-amber-400" />
-                    Light {Math.round(telemetry.lightingScore * 100)}%
-                  </span>
-                  <span>{telemetry.fps} FPS</span>
-                  {telemetry.delegate && <span className="text-emerald-400">{telemetry.delegate}</span>}
+                {/* Camera Status / Error Overlay */}
+                {telemetry.cameraStatus !== 'ready' && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/85 p-6 text-center backdrop-blur-sm">
+                    {telemetry.cameraStatus === 'requesting' ||
+                    telemetry.cameraStatus === 'loading_model' ? (
+                      <>
+                        <Camera className="h-10 w-10 animate-pulse text-cyan-400" />
+                        <p className="font-display mt-3 text-base font-semibold text-white">
+                          {telemetry.cameraStatus === 'requesting'
+                            ? 'Requesting Webcam Permission...'
+                            : 'Loading Self-Hosted MediaPipe WASM Model...'}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-400">
+                          Running strictly inside an isolated local browser Web Worker.
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <AlertCircle className="h-10 w-10 text-amber-400" />
+                        <p className="font-display mt-3 text-base font-semibold text-white">
+                          Webcam Unavailable
+                        </p>
+                        <p className="mt-1 max-w-md text-xs text-slate-300">
+                          {telemetry.errorMessage}
+                        </p>
+                        <div className="mt-4 flex flex-wrap justify-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => void retryCamera()}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" /> Retry Camera
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleQuickDefaultLaunch}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-200 hover:border-cyan-400/50"
+                          >
+                            Continue with Pointer Fallback
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* Bottom Telemetry Strip */}
+                <div className="absolute right-3 bottom-3 left-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-950/85 px-3 py-2 font-mono-tech text-[11px] backdrop-blur-md">
+                  <div className="flex items-center gap-3">
+                    <span className={wizardState.leftDetected ? 'text-cyan-300' : 'text-slate-500'}>
+                      ● L {wizardState.leftDetected ? 'OK' : '—'}
+                    </span>
+                    <span className={wizardState.rightDetected ? 'text-teal-300' : 'text-slate-500'}>
+                      ● R {wizardState.rightDetected ? 'OK' : '—'}
+                    </span>
+                    <span
+                      className={
+                        wizardState.scaleStatus === 'optimal' ? 'text-emerald-400' : 'text-amber-300'
+                      }
+                    >
+                      DIST: {wizardState.scaleStatus.toUpperCase().replace('_', ' ')}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 text-slate-300">
+                    <span>PINCH: {wizardState.livePinchRatio?.toFixed(2) ?? '—'}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Sun className="h-3.5 w-3.5 text-amber-400" />
+                      {Math.round(telemetry.lightingScore * 100)}%
+                    </span>
+                    <span>{telemetry.fps} FPS</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -262,9 +348,53 @@ export function CalibrationPage() {
                 />
               </div>
             </div>
+
+            {/* Live Calibration Verification Sandbox (Step 4) */}
+            {wizardState.step === 'SENSITIVITY_CHECK' && (
+              <div className="mt-4 rounded-2xl border border-emerald-500/35 bg-emerald-500/5 p-4">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-mono-tech text-emerald-300">
+                    <Crosshair className="h-4 w-4" /> LIVE CALIBRATION VERIFICATION SANDBOX
+                  </span>
+                  <span className="font-mono-tech text-slate-300">
+                    Verified Transfers: {testReticle.verifiedCount}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Move your calibrated hand to grab the cyan ring on the left and drop it into the
+                  emerald bay on the right to verify alignment before entering the OR.
+                </p>
+                <div className="relative mt-3 h-32 w-full overflow-hidden rounded-xl border border-slate-800 bg-[#040812]">
+                  {/* Goal Bay */}
+                  <div
+                    className="absolute flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-dashed border-emerald-400/80 bg-emerald-500/10 font-mono-tech text-[9px] text-emerald-300"
+                    style={{ left: '74%', top: '50%' }}
+                  >
+                    DROP
+                  </div>
+                  {/* Grabbable Target */}
+                  <div
+                    className="absolute h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-cyan-300 bg-cyan-400/25 shadow-[0_0_16px_rgba(0,229,255,0.45)] transition-all duration-75"
+                    style={{
+                      left: `${testReticle.targetGrabbed ? testReticle.xPct : targetSlotRef.current.xPct}%`,
+                      top: `${testReticle.targetGrabbed ? testReticle.yPct : targetSlotRef.current.yPct}%`,
+                    }}
+                  />
+                  {/* Live Calibrated Hand Reticle */}
+                  <div
+                    className={`absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 transition-transform ${
+                      testReticle.pinching
+                        ? 'scale-75 border-emerald-300 bg-emerald-400'
+                        : 'border-white bg-cyan-400/50'
+                    }`}
+                    style={{ left: `${testReticle.xPct}%`, top: `${testReticle.yPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Right 5 Cols: Guidance & Sensitivity Controls */}
+          {/* Right 5 Cols: Guidance, Measured Constants & Sensitivity Controls */}
           <div className="space-y-5 lg:col-span-5">
             <div className="astra-glass rounded-3xl p-6">
               <div className="flex items-center justify-between">
@@ -288,15 +418,38 @@ export function CalibrationPage() {
               <h1 className="font-display mt-3 text-xl font-bold text-white">
                 {wizardState.instruction}
               </h1>
-              <p className="mt-2 text-xs leading-relaxed text-slate-400">
-                Calibration measures your palm anchor, apparent hand scale (relative depth baseline),
-                neutral wrist axis, and personalized thumb-index hysteresis thresholds.
-              </p>
+
+              {/* Live Pinch Threshold Bar */}
+              <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+                <div className="flex justify-between font-mono-tech text-[11px]">
+                  <span className="text-slate-400">Live Pinch Aperture</span>
+                  <span className="text-cyan-300">
+                    {wizardState.livePinchRatio !== null
+                      ? wizardState.livePinchRatio.toFixed(2)
+                      : 'No hand'}
+                  </span>
+                </div>
+                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-75"
+                    style={{
+                      width: `${Math.min(100, Math.round((wizardState.livePinchRatio ?? 0) * 100))}%`,
+                    }}
+                  />
+                </div>
+                {activeProfile && (
+                  <div className="mt-2 grid grid-cols-3 gap-2 font-mono-tech text-[10px] text-slate-400">
+                    <span>Grab ≤ {activeProfile.hands.right.pinchActivateThreshold.toFixed(2)}</span>
+                    <span>Drop ≥ {activeProfile.hands.right.pinchReleaseThreshold.toFixed(2)}</span>
+                    <span>Scale {activeProfile.hands.right.neutralScale.toFixed(2)}</span>
+                  </div>
+                )}
+              </div>
 
               {/* Tuning Sliders */}
-              <div className="mt-6 space-y-4 border-t border-slate-800 pt-5">
+              <div className="mt-5 space-y-4 border-t border-slate-800 pt-5">
                 <div className="flex items-center gap-2 font-display text-sm font-semibold text-white">
-                  <Sliders className="h-4 w-4 text-teal-400" /> Motion & Smoothing Tuning
+                  <Sliders className="h-4 w-4 text-teal-400" /> Motion &amp; Smoothing Tuning
                 </div>
 
                 <div>
@@ -370,7 +523,7 @@ export function CalibrationPage() {
                       : 'cursor-not-allowed border border-slate-800 bg-slate-900 text-slate-500'
                   }`}
                 >
-                  Save Calibration & Enter Operating Room
+                  Save Calibration &amp; Enter Operating Room
                   <ArrowRight className="h-4 w-4" />
                 </button>
 
@@ -379,7 +532,7 @@ export function CalibrationPage() {
                   onClick={handleQuickDefaultLaunch}
                   className="rounded-full border border-slate-700/80 py-2.5 text-xs font-medium text-slate-300 transition hover:border-cyan-400/50 hover:text-white"
                 >
-                  Use Calibrated Defaults & Enter Now
+                  Use Calibrated Defaults &amp; Enter Now
                 </button>
               </div>
             </div>

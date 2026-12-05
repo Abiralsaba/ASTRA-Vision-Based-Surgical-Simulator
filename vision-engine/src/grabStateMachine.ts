@@ -269,12 +269,12 @@ export class HandGrabStateMachine {
 
     // 3. Map decoupled palm features into normalized cursor, calibrated 3D workspace, depth & roll
     const sens = this.calibration.sensitivity;
-    const dx = (features.palmCenter.x - handCal.homePalm.x) * 2.2 * sens;
-    const dy = -(features.palmCenter.y - handCal.homePalm.y) * 2.2 * sens;
+    const dx = (features.palmCenter.x - handCal.homePalm.x) * 2.4 * sens;
+    const dy = -(features.palmCenter.y - handCal.homePalm.y) * 2.4 * sens;
     // Apparent scale relative depth proxy: larger apparent hand -> closer (+Z), smaller -> deeper (-Z)
     const rawRelDepth = clamp(
       ((features.apparentScale / Math.max(handCal.neutralScale, 0.04)) - 1) *
-        2.4 *
+        2.6 *
         this.calibration.depthSensitivity,
       -1,
       1
@@ -291,8 +291,9 @@ export class HandGrabStateMachine {
     const midZ = 0.5 * (bounds.zMin + bounds.zMax);
     const halfZ = 0.5 * (bounds.zMax - bounds.zMin);
 
+    // Home palm maps directly to calibrated center without arbitrary static bias
     const rawWorld: Vec3 = {
-      x: clamp(midX + dx * halfX + (this.side === 'left' ? -0.14 : 0.14), bounds.xMin, bounds.xMax),
+      x: clamp(midX + dx * halfX, bounds.xMin, bounds.xMax),
       y: clamp(midY + dy * halfY, bounds.yMin, bounds.yMax),
       z: clamp(midZ + filteredDepth * halfZ, bounds.zMin, bounds.zMax),
     };

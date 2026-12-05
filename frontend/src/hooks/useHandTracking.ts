@@ -22,6 +22,7 @@ export interface TrackingTelemetry {
   inferenceMs: number;
   lightingScore: number;
   handCount: number;
+  videoAspect: number;
 }
 
 export interface LatestDetectionsRef {
@@ -64,6 +65,7 @@ export function useHandTracking(enabled = true) {
     inferenceMs: 0,
     lightingScore: 0.85,
     handCount: 0,
+    videoAspect: 16 / 9,
   });
 
   const stopCamera = useCallback(() => {
@@ -237,6 +239,18 @@ export function useHandTracking(enabled = true) {
         const canvas = captureCanvasRef.current;
         if (!v || !worker || !canvas || v.readyState < 2 || !workerReadyRef.current || inFlightRef.current) {
           return;
+        }
+
+        // Synchronize capture canvas aspect ratio 1:1 with the real webcam frame so skeleton landmarks never stretch
+        if (v.videoWidth > 0 && v.videoHeight > 0) {
+          const aspect = v.videoWidth / v.videoHeight;
+          const targetW = 640;
+          const targetH = Math.max(240, Math.round(targetW / aspect));
+          if (canvas.width !== targetW || canvas.height !== targetH) {
+            canvas.width = targetW;
+            canvas.height = targetH;
+            setTelemetry((t) => ({ ...t, videoAspect: aspect }));
+          }
         }
 
         const now = performance.now();

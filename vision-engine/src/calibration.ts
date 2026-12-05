@@ -8,6 +8,7 @@ import type {
   HandCalibrationData,
   Handedness,
   PalmFrame,
+  Vec2,
   Vec3,
 } from './types';
 
@@ -71,7 +72,7 @@ export function createDefaultCalibrationProfile(
   };
 
   return {
-    version: 1,
+    version: 2,
     calibratedAt: new Date().toISOString(),
     sensitivity,
     depthSensitivity: 1.0,
@@ -98,14 +99,12 @@ export function evaluateLightingQuality(rgba: Uint8ClampedArray): number {
   if (rgba.length < 4) return 0.75;
   let lumSum = 0;
   let count = 0;
-  // Subsample stride 16 pixels for O(1) ms frame budget
   for (let i = 0; i < rgba.length; i += 64) {
     const lum = 0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2];
     lumSum += lum;
     count += 1;
   }
   const avgLum = count > 0 ? lumSum / count : 128;
-  // Ideal surgical desk luminance lies between 75 and 210
   if (avgLum < 45) return Math.max(0.15, avgLum / 75);
   if (avgLum > 235) return 0.6;
   if (avgLum >= 75 && avgLum <= 210) return 0.95;
@@ -117,16 +116,23 @@ interface SampleBucket {
   right: ExtractedHandFeatures[];
 }
 
+const GLITCH_GRACE_MS = 380;
+const MAX_HOLD_DRIFT = 0.065;
+
 /**
  * Interactive multi-step webcam calibration wizard collecting median neutral pose,
  * apparent scale depth baseline, wrist frame, and personalized pinch hysteresis thresholds.
+ * Includes brief-glitch tolerance and palm-stillness gating for reliable real-webcam capture.
  */
 export class CalibrationWizardEngine {
   private step: CalibrationStep = 'CAMERA_CHECK';
   private readonly requiredHoldMs: number;
   private holdStartMs: number | null = null;
+  private lastGoodSampleMs: number | null = null;
+  private anchorPalm: Partial<Record<Handedness, Vec2>> = {};
   private neutralSamples: SampleBucket = { left: [], right: [] };
   private pinchSamples: SampleBucket = { left: [], right: [] };
+  private measuredOpenMedian = 0.65;
   private sensitivity = 1.0;
   private depthSensitivity = 1.0;
   private filterAlgorithm: FilterAlgorithm = 'one_euro';
@@ -134,15 +140,18 @@ export class CalibrationWizardEngine {
   private cameraReady = false;
   private lightingScore = 0.85;
 
-  constructor(requiredHoldMs = 1500) {
+  constructor(requiredHoldMs = 1350) {
     this.requiredHoldMs = requiredHoldMs;
   }
 
   reset(): void {
     this.step = 'CAMERA_CHECK';
     this.holdStartMs = null;
+    this.lastGoodSampleMs = null;
+    this.anchorPalm = {};
     this.neutralSamples = { left: [], right: [] };
     this.pinchSamples = { left: [], right: [] };
+    this.measuredOpenMedian = 0.65;
     this.profile = null;
   }
 
@@ -152,6 +161,7 @@ export class CalibrationWizardEngine {
     if (ready && this.step === 'CAMERA_CHECK') {
       this.step = 'NEUTRAL_POSE';
       this.holdStartMs = null;
+      this.lastGoodSampleMs = null;
     }
   }
 
@@ -184,10 +194,21 @@ export class CalibrationWizardEngine {
     return this.profile;
   }
 
-  /**
-   * Advances calibration given the latest raw (unsmoothed) extracted hand features.
-   * Supports both two-hand and single-hand calibration (fills unobserved hand cleanly from mirror defaults).
-   */
+  private checkStillness(activeHands: ExtractedHandFeatures[]): boolean {
+    for (const h of activeHands) {
+      const anchor = this.anchorPalm[h.side];
+      if (!anchor) {
+        this.anchorPalm[h.side] = { ...h.palmCenter };
+      } else {
+        const drift = Math.hypot(h.palmCenter.x - anchor.x, h.palmCenter.y - anchor.y);
+        if (drift > MAX_HOLD_DRIFT) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   update(
     left: ExtractedHandFeatures | null,
     right: ExtractedHandFeatures | null,
@@ -198,7 +219,26 @@ export class CalibrationWizardEngine {
     const rightDetected = Boolean(right);
     const activeHands = [left, right].filter((h): h is ExtractedHandFeatures => Boolean(h));
     const handsPresent = requireBothHands ? leftDetected && rightDetected : activeHands.length >= 1;
+
+    const primary = right ?? left;
+    const livePinchRatio = primary ? Math.round(primary.normalizedPinchRatio * 100) / 100 : null;
+    const liveScale = primary ? Math.round(primary.apparentScale * 1000) / 1000 : null;
+
+    let scaleStatus: 'optimal' | 'too_close' | 'too_far' = 'optimal';
+    if (activeHands.some((h) => h.scaleStatus === 'too_close')) scaleStatus = 'too_close';
+    else if (activeHands.some((h) => h.scaleStatus === 'too_far')) scaleStatus = 'too_far';
+
     const framingOk = handsPresent && activeHands.every((h) => h.framingValid && h.scaleValid);
+
+    const framingHint = !handsPresent
+      ? requireBothHands
+        ? 'Raise both hands into view'
+        : 'Raise one or both hands into view'
+      : scaleStatus === 'too_close'
+        ? 'Move hand(s) slightly farther from the camera'
+        : scaleStatus === 'too_far'
+          ? 'Move hand(s) slightly closer to the camera'
+          : 'Center hand(s) away from the frame border';
 
     if (this.step === 'CAMERA_CHECK') {
       return {
@@ -209,6 +249,9 @@ export class CalibrationWizardEngine {
         leftDetected,
         rightDetected,
         framingOk,
+        scaleStatus,
+        livePinchRatio,
+        liveScale,
         lightingScore: this.lightingScore,
         stableHoldMs: 0,
         requiredHoldMs: this.requiredHoldMs,
@@ -217,28 +260,76 @@ export class CalibrationWizardEngine {
     }
 
     if (this.step === 'NEUTRAL_POSE') {
-      const openOk = framingOk && activeHands.every((h) => h.normalizedPinchRatio >= 0.45);
+      const openOk = framingOk && activeHands.every((h) => h.normalizedPinchRatio >= 0.36);
+
       if (openOk) {
         if (this.holdStartMs === null) {
           this.holdStartMs = timestampMs;
+          this.anchorPalm = {};
           this.neutralSamples = { left: [], right: [] };
         }
+        const steady = this.checkStillness(activeHands);
+        if (!steady) {
+          // Gently re-anchor instead of hard erroring when user settles into position
+          this.holdStartMs = timestampMs;
+          this.anchorPalm = {};
+          this.neutralSamples = { left: [], right: [] };
+        }
+
+        this.lastGoodSampleMs = timestampMs;
         if (left) this.neutralSamples.left.push(left);
         if (right) this.neutralSamples.right.push(right);
 
         const held = timestampMs - this.holdStartMs;
-        if (held >= this.requiredHoldMs && (this.neutralSamples.left.length >= 6 || this.neutralSamples.right.length >= 6)) {
+        const sampleCount = Math.max(this.neutralSamples.left.length, this.neutralSamples.right.length);
+        if (held >= this.requiredHoldMs && sampleCount >= 6) {
+          const allOpen = [...this.neutralSamples.left, ...this.neutralSamples.right].map(
+            (s) => s.normalizedPinchRatio
+          );
+          this.measuredOpenMedian = Math.max(0.42, median(allOpen));
           this.step = 'PINCH_POSE';
           this.holdStartMs = null;
+          this.lastGoodSampleMs = null;
+          this.anchorPalm = {};
         }
         return {
           step: this.step,
           progress: 0.2 + 0.3 * Math.min(held / this.requiredHoldMs, 1),
           instruction: 'Hold your open hand(s) comfortably in your neutral working position.',
-          statusMessage: `Capturing neutral baseline & open hand scale (${Math.min(100, Math.round((held / this.requiredHoldMs) * 100))}%)`,
+          statusMessage: steady
+            ? `Locking open-hand baseline & depth scale (${Math.min(100, Math.round((held / this.requiredHoldMs) * 100))}%)`
+            : 'Hold steady for 1.3 seconds...',
           leftDetected,
           rightDetected,
           framingOk,
+          scaleStatus,
+          livePinchRatio,
+          liveScale,
+          lightingScore: this.lightingScore,
+          stableHoldMs: held,
+          requiredHoldMs: this.requiredHoldMs,
+          profile: this.profile,
+        };
+      }
+
+      // Brief glitch grace tolerance so a single dropped landmark frame doesn't reset progress
+      if (
+        this.holdStartMs !== null &&
+        this.lastGoodSampleMs !== null &&
+        timestampMs - this.lastGoodSampleMs <= GLITCH_GRACE_MS
+      ) {
+        const held = this.lastGoodSampleMs - this.holdStartMs;
+        return {
+          step: this.step,
+          progress: 0.2 + 0.3 * Math.min(held / this.requiredHoldMs, 1),
+          instruction: 'Hold your open hand(s) comfortably in your neutral working position.',
+          statusMessage: 'Holding baseline...',
+          leftDetected,
+          rightDetected,
+          framingOk,
+          scaleStatus,
+          livePinchRatio,
+          liveScale,
           lightingScore: this.lightingScore,
           stableHoldMs: held,
           requiredHoldMs: this.requiredHoldMs,
@@ -247,18 +338,18 @@ export class CalibrationWizardEngine {
       }
 
       this.holdStartMs = null;
+      this.anchorPalm = {};
       return {
         step: this.step,
         progress: 0.2,
         instruction: 'Show your open hand(s) inside the frame with thumb and index separated.',
-        statusMessage: !handsPresent
-          ? 'Raise your hand(s) into view'
-          : !framingOk
-            ? 'Center hand inside the safe framing box'
-            : 'Open thumb and index finger wide',
+        statusMessage: !framingOk ? framingHint : 'Separate your thumb and index finger naturally',
         leftDetected,
         rightDetected,
         framingOk,
+        scaleStatus,
+        livePinchRatio,
+        liveScale,
         lightingScore: this.lightingScore,
         stableHoldMs: 0,
         requiredHoldMs: this.requiredHoldMs,
@@ -267,29 +358,63 @@ export class CalibrationWizardEngine {
     }
 
     if (this.step === 'PINCH_POSE') {
-      const pinchOk = framingOk && activeHands.every((h) => h.normalizedPinchRatio <= 0.38);
+      const pinchCeiling = Math.min(0.42, this.measuredOpenMedian - 0.14);
+      const pinchOk = framingOk && activeHands.every((h) => h.normalizedPinchRatio <= pinchCeiling);
+
       if (pinchOk) {
         if (this.holdStartMs === null) {
           this.holdStartMs = timestampMs;
+          this.anchorPalm = {};
           this.pinchSamples = { left: [], right: [] };
         }
+        this.lastGoodSampleMs = timestampMs;
         if (left) this.pinchSamples.left.push(left);
         if (right) this.pinchSamples.right.push(right);
 
         const held = timestampMs - this.holdStartMs;
-        if (held >= this.requiredHoldMs && (this.pinchSamples.left.length >= 6 || this.pinchSamples.right.length >= 6)) {
+        const sampleCount = Math.max(this.pinchSamples.left.length, this.pinchSamples.right.length);
+        if (held >= this.requiredHoldMs && sampleCount >= 6) {
           this.profile = this.buildProfileFromSamples();
           this.step = 'SENSITIVITY_CHECK';
           this.holdStartMs = null;
+          this.lastGoodSampleMs = null;
+          this.anchorPalm = {};
         }
         return {
           step: this.step,
-          progress: 0.5 + 0.3 * Math.min(held / this.requiredHoldMs, 1),
-          instruction: 'Bring thumb tip and index fingertip together in a steady pinch.',
-          statusMessage: `Measuring closed pinch threshold (${Math.min(100, Math.round((held / this.requiredHoldMs) * 100))}%)`,
+          progress: 0.5 + 0.35 * Math.min(held / this.requiredHoldMs, 1),
+          instruction: 'Touch thumb tip and index fingertip together in a steady pinch.',
+          statusMessage: `Calibrating closed pinch hysteresis (${Math.min(100, Math.round((held / this.requiredHoldMs) * 100))}%)`,
           leftDetected,
           rightDetected,
           framingOk,
+          scaleStatus,
+          livePinchRatio,
+          liveScale,
+          lightingScore: this.lightingScore,
+          stableHoldMs: held,
+          requiredHoldMs: this.requiredHoldMs,
+          profile: this.profile,
+        };
+      }
+
+      if (
+        this.holdStartMs !== null &&
+        this.lastGoodSampleMs !== null &&
+        timestampMs - this.lastGoodSampleMs <= GLITCH_GRACE_MS
+      ) {
+        const held = this.lastGoodSampleMs - this.holdStartMs;
+        return {
+          step: this.step,
+          progress: 0.5 + 0.35 * Math.min(held / this.requiredHoldMs, 1),
+          instruction: 'Touch thumb tip and index fingertip together in a steady pinch.',
+          statusMessage: 'Holding pinch sample...',
+          leftDetected,
+          rightDetected,
+          framingOk,
+          scaleStatus,
+          livePinchRatio,
+          liveScale,
           lightingScore: this.lightingScore,
           stableHoldMs: held,
           requiredHoldMs: this.requiredHoldMs,
@@ -302,12 +427,15 @@ export class CalibrationWizardEngine {
         step: this.step,
         progress: 0.5,
         instruction: 'Pinch your thumb and index fingertip together and hold steady.',
-        statusMessage: !handsPresent
-          ? 'Keep hand(s) visible in frame'
-          : 'Touch thumb tip and index tip together',
+        statusMessage: !framingOk
+          ? framingHint
+          : `Touch thumb tip & index tip together (ratio ${livePinchRatio ?? '—'} → target <= ${pinchCeiling.toFixed(2)})`,
         leftDetected,
         rightDetected,
         framingOk,
+        scaleStatus,
+        livePinchRatio,
+        liveScale,
         lightingScore: this.lightingScore,
         stableHoldMs: 0,
         requiredHoldMs: this.requiredHoldMs,
@@ -318,12 +446,15 @@ export class CalibrationWizardEngine {
     if (this.step === 'SENSITIVITY_CHECK') {
       return {
         step: this.step,
-        progress: 0.85,
-        instruction: 'Test cursor response, adjust sensitivity & smoothing filter, then confirm.',
-        statusMessage: 'Calibration profile computed — ready to launch simulator',
+        progress: 0.9,
+        instruction: 'Verify cursor response in the live test box below, then launch.',
+        statusMessage: 'Personalized hand profile computed — test grab response & confirm',
         leftDetected,
         rightDetected,
         framingOk,
+        scaleStatus,
+        livePinchRatio,
+        liveScale,
         lightingScore: this.lightingScore,
         stableHoldMs: this.requiredHoldMs,
         requiredHoldMs: this.requiredHoldMs,
@@ -339,6 +470,9 @@ export class CalibrationWizardEngine {
       leftDetected,
       rightDetected,
       framingOk,
+      scaleStatus,
+      livePinchRatio,
+      liveScale,
       lightingScore: this.lightingScore,
       stableHoldMs: this.requiredHoldMs,
       requiredHoldMs: this.requiredHoldMs,
@@ -365,29 +499,30 @@ export class CalibrationWizardEngine {
         ? Math.max(0.18, Math.min(0.82, 1 - median(fallbackNeutral.map((s) => s.palmCenter.x))))
         : median(neutral.map((s) => s.palmCenter.x));
       const homeY = median(fallbackNeutral.map((s) => s.palmCenter.y));
-      const neutralScale = Math.max(0.06, median(fallbackNeutral.map((s) => s.apparentScale)));
+      const neutralScale = Math.max(0.05, median(fallbackNeutral.map((s) => s.apparentScale)));
       const neutralFrame = orthonormalizeFrame(fallbackNeutral.map((s) => s.palmFrame));
 
-      const openPinchRatio = Math.max(0.42, median(fallbackNeutral.map((s) => s.normalizedPinchRatio)));
+      const openPinchRatio = Math.max(0.38, median(fallbackNeutral.map((s) => s.normalizedPinchRatio)));
       const closedPinchRatio =
         fallbackPinch.length > 0
-          ? Math.min(openPinchRatio - 0.16, Math.max(0.05, median(fallbackPinch.map((s) => s.normalizedPinchRatio))))
-          : Math.max(0.12, openPinchRatio * 0.26);
+          ? Math.min(openPinchRatio - 0.14, Math.max(0.04, median(fallbackPinch.map((s) => s.normalizedPinchRatio))))
+          : Math.max(0.1, openPinchRatio * 0.25);
 
-      const span = Math.max(0.16, openPinchRatio - closedPinchRatio);
+      const span = Math.max(0.14, openPinchRatio - closedPinchRatio);
       return {
         homePalm: { x: homeX, y: homeY },
         neutralScale,
         neutralFrame,
         openPinchRatio,
         closedPinchRatio,
-        pinchActivateThreshold: closedPinchRatio + 0.28 * span,
-        pinchReleaseThreshold: closedPinchRatio + 0.62 * span,
+        pinchActivateThreshold: closedPinchRatio + 0.3 * span,
+        pinchReleaseThreshold: closedPinchRatio + 0.64 * span,
       };
     };
 
     return {
       ...fallback,
+      version: 2,
       calibratedAt: new Date().toISOString(),
       sensitivity: this.sensitivity,
       depthSensitivity: this.depthSensitivity,
