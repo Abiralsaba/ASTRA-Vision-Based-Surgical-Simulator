@@ -52,25 +52,65 @@ export function CosmicStarfieldCanvas() {
 
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+
+    // Offscreen cached deep-space nebula layer — painted once per resize instead of 60x/sec
+    const nebulaCanvas = document.createElement('canvas');
+    const nebulaCtx = nebulaCanvas.getContext('2d');
+
+    const paintNebulaCache = () => {
+      nebulaCanvas.width = Math.max(1, Math.round(width));
+      nebulaCanvas.height = Math.max(1, Math.round(height));
+      if (!nebulaCtx) return;
+      nebulaCtx.clearRect(0, 0, width, height);
+
+      const nebA = nebulaCtx.createRadialGradient(
+        width * 0.82,
+        height * 0.24,
+        10,
+        width * 0.82,
+        height * 0.24,
+        Math.max(width, height) * 0.45
+      );
+      nebA.addColorStop(0, 'rgba(38, 92, 128, 0.12)');
+      nebA.addColorStop(0.55, 'rgba(18, 42, 58, 0.05)');
+      nebA.addColorStop(1, 'rgba(7, 11, 15, 0)');
+      nebulaCtx.fillStyle = nebA;
+      nebulaCtx.fillRect(0, 0, width, height);
+
+      const nebB = nebulaCtx.createRadialGradient(
+        width * 0.18,
+        height * 0.78,
+        10,
+        width * 0.18,
+        height * 0.78,
+        Math.max(width, height) * 0.42
+      );
+      nebB.addColorStop(0, 'rgba(74, 148, 98, 0.085)');
+      nebB.addColorStop(0.55, 'rgba(18, 46, 44, 0.04)');
+      nebB.addColorStop(1, 'rgba(7, 11, 15, 0)');
+      nebulaCtx.fillStyle = nebB;
+      nebulaCtx.fillRect(0, 0, width, height);
+    };
 
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, 1.75);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      paintNebulaCache();
     };
     resize();
 
-    const starCount = Math.max(70, Math.min(135, Math.floor((width * height) / 13500)));
+    const starCount = Math.max(64, Math.min(115, Math.floor((width * height) / 15500)));
     const stars: Star[] = Array.from({ length: starCount }, (_, i) => {
       const depth = 0.35 + ((i * 73) % 100) / 150;
       const angle = ((i * 137.5) % 360) * (Math.PI / 180);
-      const speed = (0.08 + depth * 0.14) * (prefersReduced ? 0 : 1);
+      const speed = (5 + depth * 8.5) * (prefersReduced ? 0 : 1); // pixels per second (frame-rate independent)
       return {
         x: Math.random() * width,
         y: Math.random() * height,
@@ -84,6 +124,12 @@ export function CosmicStarfieldCanvas() {
       };
     });
 
+    // Reusable zero-GC buffers across frames
+    const coords = new Float32Array(starCount * 2);
+    const bucketNear: number[] = [];
+    const bucketMid: number[] = [];
+    const bucketFar: number[] = [];
+
     const pointer = { x: -9999, y: -9999, active: false };
     const onPointerMove = (e: PointerEvent) => {
       pointer.x = e.clientX;
@@ -94,55 +140,43 @@ export function CosmicStarfieldCanvas() {
       pointer.active = false;
     };
 
-    window.addEventListener('resize', resize);
+    window.addEventListener('resize', resize, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerleave', onPointerLeave);
 
     let shooter: ShootingStar | null = null;
     let nextShooterAt = performance.now() + 2600;
     let raf = 0;
+    let lastTime = performance.now();
+    let smoothScrollY = window.__astraScrollY ?? window.scrollY;
 
     const render = (now: number) => {
+      if (document.hidden) {
+        lastTime = now;
+        if (!prefersReduced) raf = requestAnimationFrame(render);
+        return;
+      }
+
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
       ctx.clearRect(0, 0, width, height);
       const t = now * 0.001;
-      const scrollOffset = window.scrollY * 0.14;
 
-      // Subtle deep-space cosmic nebula bloom (upper-right & lower-left)
-      const nebA = ctx.createRadialGradient(
-        width * 0.82,
-        height * 0.24,
-        10,
-        width * 0.82,
-        height * 0.24,
-        Math.max(width, height) * 0.45
-      );
-      nebA.addColorStop(0, 'rgba(38, 92, 128, 0.12)');
-      nebA.addColorStop(0.55, 'rgba(18, 42, 58, 0.05)');
-      nebA.addColorStop(1, 'rgba(7, 11, 15, 0)');
-      ctx.fillStyle = nebA;
-      ctx.fillRect(0, 0, width, height);
+      // Damped silky scroll parallax locked to Lenis sub-pixel scroll position
+      const targetScroll = window.__astraScrollY ?? window.scrollY;
+      smoothScrollY += (targetScroll - smoothScrollY) * (1 - Math.exp(-dt * 12));
+      const scrollOffset = smoothScrollY * 0.14;
 
-      const nebB = ctx.createRadialGradient(
-        width * 0.18,
-        height * 0.78,
-        10,
-        width * 0.18,
-        height * 0.78,
-        Math.max(width, height) * 0.42
-      );
-      nebB.addColorStop(0, 'rgba(74, 148, 98, 0.085)');
-      nebB.addColorStop(0.55, 'rgba(18, 46, 44, 0.04)');
-      nebB.addColorStop(1, 'rgba(7, 11, 15, 0)');
-      ctx.fillStyle = nebB;
-      ctx.fillRect(0, 0, width, height);
+      // Blit pre-cached cosmic nebulae in 1 GPU call
+      ctx.drawImage(nebulaCanvas, 0, 0, width, height);
 
       // Compute parallax-wrapped screen coordinates
-      const coords = new Float32Array(stars.length * 2);
       for (let i = 0; i < stars.length; i++) {
         const s = stars[i];
         if (!prefersReduced) {
-          s.x += s.vx;
-          s.y += s.vy;
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
           if (s.x < -10) s.x = width + 10;
           else if (s.x > width + 10) s.x = -10;
           if (s.y < -10) s.y = height + 10;
@@ -153,36 +187,59 @@ export function CosmicStarfieldCanvas() {
         coords[i * 2 + 1] = py;
       }
 
-      // Constellation Star-Lines connecting nearby mid/foreground stars
+      // Batched Constellation Star-Lines (3 stroke calls total instead of ~220!)
       const linkDist = width < 768 ? 105 : 138;
       const linkDistSq = linkDist * linkDist;
-      ctx.lineWidth = 0.7;
+      const nearSq = linkDistSq * 0.25;
+      const midSq = linkDistSq * 0.58;
+      bucketNear.length = 0;
+      bucketMid.length = 0;
+      bucketFar.length = 0;
 
       for (let i = 0; i < stars.length; i++) {
         const ax = coords[i * 2];
         const ay = coords[i * 2 + 1];
 
-        // Neighbor constellation lines
         for (let j = i + 1; j < stars.length; j++) {
-          const dx = ax - coords[j * 2];
+          const bx = coords[j * 2];
+          const dx = ax - bx;
           if (dx > linkDist || dx < -linkDist) continue;
-          const dy = ay - coords[j * 2 + 1];
+          const by = coords[j * 2 + 1];
+          const dy = ay - by;
           if (dy > linkDist || dy < -linkDist) continue;
           const dSq = dx * dx + dy * dy;
           if (dSq < linkDistSq) {
-            const alpha = (1 - Math.sqrt(dSq) / linkDist) * 0.16;
-            ctx.strokeStyle = `rgba(148, 206, 232, ${alpha.toFixed(3)})`;
-            ctx.beginPath();
-            ctx.moveTo(ax, ay);
-            ctx.lineTo(coords[j * 2], coords[j * 2 + 1]);
-            ctx.stroke();
+            if (dSq < nearSq) bucketNear.push(ax, ay, bx, by);
+            else if (dSq < midSq) bucketMid.push(ax, ay, bx, by);
+            else bucketFar.push(ax, ay, bx, by);
           }
         }
+      }
 
-        // Subtle interactive cursor constellation filaments
-        if (pointer.active) {
+      ctx.lineWidth = 0.7;
+      const drawBucket = (buf: number[], alpha: number) => {
+        if (buf.length === 0) return;
+        ctx.strokeStyle = `rgba(148, 206, 232, ${alpha})`;
+        ctx.beginPath();
+        for (let k = 0; k < buf.length; k += 4) {
+          ctx.moveTo(buf[k], buf[k + 1]);
+          ctx.lineTo(buf[k + 2], buf[k + 3]);
+        }
+        ctx.stroke();
+      };
+      drawBucket(bucketFar, 0.048);
+      drawBucket(bucketMid, 0.095);
+      drawBucket(bucketNear, 0.145);
+
+      // Subtle interactive cursor constellation filaments
+      if (pointer.active) {
+        for (let i = 0; i < stars.length; i++) {
+          const ax = coords[i * 2];
+          const ay = coords[i * 2 + 1];
           const pdx = ax - pointer.x;
+          if (pdx > 175 || pdx < -175) continue;
           const pdy = ay - pointer.y;
+          if (pdy > 175 || pdy < -175) continue;
           const pDist = Math.hypot(pdx, pdy);
           if (pDist < 175) {
             const pAlpha = (1 - pDist / 175) * 0.28;
@@ -209,7 +266,6 @@ export function CosmicStarfieldCanvas() {
         ctx.fillStyle = `rgba(${s.tint}, ${(twinkle * 0.85).toFixed(3)})`;
         ctx.fill();
 
-        // Delicate starlight glow halo on brightest foreground stars
         if (s.r > 1.45) {
           ctx.beginPath();
           ctx.arc(sx, sy, s.r * 2.8, 0, Math.PI * 2);
@@ -218,7 +274,7 @@ export function CosmicStarfieldCanvas() {
         }
       }
 
-      // Occasional delicate diagonal shooting star
+      // Occasional delicate diagonal shooting star (delta-time scaled for 60Hz/120Hz parity)
       if (!prefersReduced) {
         if (!shooter && now >= nextShooterAt) {
           const startX = width * (0.18 + Math.random() * 0.72);
@@ -226,21 +282,21 @@ export function CosmicStarfieldCanvas() {
           shooter = {
             x: startX,
             y: startY,
-            vx: -7.5 - Math.random() * 4.5,
-            vy: 3.4 + Math.random() * 2.4,
+            vx: -460 - Math.random() * 260,
+            vy: 210 + Math.random() * 145,
             len: 95 + Math.random() * 65,
             life: 0,
-            maxLife: 48 + Math.random() * 20,
+            maxLife: 0.78 + Math.random() * 0.34,
           };
           nextShooterAt = now + 5200 + Math.random() * 5400;
         }
 
         if (shooter) {
-          shooter.x += shooter.vx;
-          shooter.y += shooter.vy;
-          shooter.life += 1;
+          shooter.x += shooter.vx * dt;
+          shooter.y += shooter.vy * dt;
+          shooter.life += dt;
 
-          const progress = shooter.life / shooter.maxLife;
+          const progress = Math.min(1, shooter.life / shooter.maxLife);
           const fade = Math.sin(progress * Math.PI);
           const speedMag = Math.hypot(shooter.vx, shooter.vy);
           const tailX = shooter.x - (shooter.vx / speedMag) * shooter.len;

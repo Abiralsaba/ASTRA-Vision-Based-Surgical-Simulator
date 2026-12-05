@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Float, Html, OrbitControls } from '@react-three/drei';
-import * as THREE from 'three';
+import { Float, OrbitControls } from '@react-three/drei';
+import type * as THREE from 'three';
 import { AnatomicalHeart3D } from '../three/AnatomicalHeart3D';
 import { LocalStudioEnvironment } from '../three/LocalStudioEnvironment';
+import { useViewportVisibility } from '../../hooks/useViewportVisibility';
 
 interface Hotspot {
   id: string;
@@ -84,12 +85,14 @@ function ShowcaseHeartRig({
   const beaconRef = useRef<THREE.Mesh>(null);
 
   useFrame((state, delta) => {
+    const dt = Math.min(0.05, delta);
     const t = state.clock.getElapsedTime();
     if (rigRef.current) {
       const targetY = activeHotspot.targetYaw + Math.sin(t * 0.45) * 0.12;
       const targetX = activeHotspot.targetPitch + Math.cos(t * 0.32) * 0.04;
-      rigRef.current.rotation.y += (targetY - rigRef.current.rotation.y) * Math.min(1, delta * 3.8);
-      rigRef.current.rotation.x += (targetX - rigRef.current.rotation.x) * Math.min(1, delta * 3.8);
+      const damp = 1 - Math.exp(-dt * 4.2);
+      rigRef.current.rotation.y += (targetY - rigRef.current.rotation.y) * damp;
+      rigRef.current.rotation.x += (targetX - rigRef.current.rotation.x) * damp;
     }
     if (beaconRef.current) {
       const pulse = 1 + Math.sin(t * 5.4) * 0.25;
@@ -139,14 +142,6 @@ function ShowcaseHeartRig({
                     emissiveIntensity={isSelected ? 2.4 : 1.1}
                   />
                 </mesh>
-                {isSelected && (
-                  <Html position={[0, 0.11, 0]} center distanceFactor={3.4} style={{ pointerEvents: 'none' }}>
-                    <div className="anatomy-pin-tag">
-                      <span style={{ background: hs.color }} />
-                      {hs.short}
-                    </div>
-                  </Html>
-                )}
               </group>
             );
           })}
@@ -169,9 +164,14 @@ export function AnatomyShowcase3D() {
   const [selected, setSelected] = useState<Hotspot>(CARDIAC_HOTSPOTS[0]);
   const [visualMode, setVisualMode] = useState<'clinical' | 'xray' | 'glass'>('clinical');
   const [bpm, setBpm] = useState(74);
+  const { ref: visibilityRef, hasApproached, isVisible } = useViewportVisibility<HTMLDivElement>({
+    eager: false,
+    mountMargin: '550px 0px',
+    activeMargin: '220px 0px',
+  });
 
   return (
-    <div className="anatomy-3d-shell">
+    <div ref={visibilityRef} className="anatomy-3d-shell">
       <div className="anatomy-3d-stage">
         <div className="anatomy-3d-top-controls">
           <div className="anatomy-pill-group" role="group" aria-label="Anatomy shading mode">
@@ -211,29 +211,39 @@ export function AnatomyShowcase3D() {
           </div>
         </div>
 
-        <Canvas
-          camera={{ position: [0, 0.08, 3.55], fov: 36 }}
-          dpr={[1, 2]}
-          gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
-        >
-          <ambientLight intensity={0.5} />
-          <directionalLight position={[4, 6, 5]} intensity={2.2} color="#fff7f7" />
-          <directionalLight position={[-4, 1, 3]} intensity={1.0} color="#7dd3fc" />
-          <pointLight position={[0, -1.5, 2.5]} intensity={1.1} color="#fb7185" />
-          <LocalStudioEnvironment intensity={0.95} />
-          <ShowcaseHeartRig
-            activeHotspot={selected}
-            visualMode={visualMode}
-            bpm={bpm}
-            onSelectHotspot={setSelected}
-          />
-          <OrbitControls
-            enableZoom={false}
-            enablePan={false}
-            maxPolarAngle={Math.PI * 0.75}
-            minPolarAngle={Math.PI * 0.25}
-          />
-        </Canvas>
+        {hasApproached && (
+          <Canvas
+            frameloop={isVisible ? 'always' : 'never'}
+            camera={{ position: [0, 0.08, 3.55], fov: 36 }}
+            dpr={[1, 1.75]}
+            gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+          >
+            <ambientLight intensity={0.5} />
+            <directionalLight position={[4, 6, 5]} intensity={2.2} color="#fff7f7" />
+            <directionalLight position={[-4, 1, 3]} intensity={1.0} color="#7dd3fc" />
+            <pointLight position={[0, -1.5, 2.5]} intensity={1.1} color="#fb7185" />
+            <LocalStudioEnvironment intensity={0.95} />
+            <ShowcaseHeartRig
+              activeHotspot={selected}
+              visualMode={visualMode}
+              bpm={bpm}
+              onSelectHotspot={setSelected}
+            />
+            <OrbitControls
+              enableZoom={false}
+              enablePan={false}
+              enableDamping
+              dampingFactor={0.07}
+              maxPolarAngle={Math.PI * 0.75}
+              minPolarAngle={Math.PI * 0.25}
+            />
+          </Canvas>
+        )}
+
+        <div className="anatomy-pin-tag anatomy-pin-hud" aria-live="polite">
+          <span style={{ background: selected.color }} />
+          {selected.short}
+        </div>
 
         {/* Bottom Interactive Vessel Selector Bar */}
         <div className="anatomy-hotspot-bar" role="tablist" aria-label="Cardiac landmarks">

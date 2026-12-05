@@ -1,17 +1,18 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Line, OrbitControls, Sparkles } from '@react-three/drei';
 import * as THREE from 'three';
 import type { SurgicalInstrumentType } from '@astra/vision-engine';
 import { SurgicalInstrumentMesh } from '../simulator/SurgicalAssets3D';
 import { LocalStudioEnvironment } from '../three/LocalStudioEnvironment';
+import { useViewportVisibility } from '../../hooks/useViewportVisibility';
 
 interface DemoSceneProps {
   closureRef: React.MutableRefObject<number>;
   rollRef: React.MutableRefObject<number>;
   autoPlay: boolean;
   instrument: SurgicalInstrumentType;
-  onSyncReadout: (closurePct: number, rollDeg: number) => void;
+  onSyncReadout: (closurePct: number, rollDeg: number, locked: boolean) => void;
 }
 
 const BONE_PAIRS: ReadonlyArray<readonly [number, number]> = [
@@ -96,7 +97,8 @@ function VisionToInstrument3DRig({
   const upVec = useMemo(() => new THREE.Vector3(0, 1, 0), []);
   const tmpQuat = useMemo(() => new THREE.Quaternion(), []);
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
+    const dt = Math.min(0.05, delta);
     const t = state.clock.getElapsedTime();
     if (autoPlay) {
       // Smooth surgical pick-pinch-rotate-release cinematic cycle
@@ -162,17 +164,17 @@ function VisionToInstrument3DRig({
     // Suture ring physically lifts into the air when forceps/needle driver pinch locks!
     if (ringRef.current) {
       const targetY = pinching && (instrument === 'forceps' || instrument === 'needle_holder') ? 0.04 : -0.34;
-      ringRef.current.position.y += (targetY - ringRef.current.position.y) * 0.16;
+      ringRef.current.position.y += (targetY - ringRef.current.position.y) * (1 - Math.exp(-dt * 9.5));
       ringRef.current.rotation.z = roll * 0.55;
     }
 
-    // Throttle React slider/instrument readout updates smoothly (~20 Hz)
-    if (t - lastUiSyncRef.current >= 0.05) {
+    // Throttle jaw sync smoothly (~16 Hz) and push slider readouts via zero-rerender DOM refs
+    if (t - lastUiSyncRef.current >= 0.06) {
       lastUiSyncRef.current = t;
       setLiveJaw(jawOpen);
-      setLiveAction(pinching);
+      setLiveAction((prev) => (prev === pinching ? prev : pinching));
       if (autoPlay) {
-        onSyncReadout(Math.round(closure * 100), Math.round((roll * 180) / Math.PI));
+        onSyncReadout(Math.round(closure * 100), Math.round((roll * 180) / Math.PI), pinching);
       }
     }
   });
@@ -295,30 +297,46 @@ const INSTRUMENTS: Array<{ id: SurgicalInstrumentType; label: string }> = [
 ];
 
 export function GestureVisualizer() {
-  const [closurePct, setClosurePct] = useState(38);
-  const [rollDeg, setRollDeg] = useState(0);
+  const [isLocked, setIsLocked] = useState(false);
   const [autoPlay, setAutoPlay] = useState(true);
   const [instrument, setInstrument] = useState<SurgicalInstrumentType>('forceps');
+  const { ref: visibilityRef, hasApproached, isVisible } = useViewportVisibility<HTMLDivElement>({
+    eager: false,
+    mountMargin: '550px 0px',
+    activeMargin: '220px 0px',
+  });
 
   const closureRef = useRef(0.38);
   const rollRef = useRef(0);
+  const closureInputRef = useRef<HTMLInputElement | null>(null);
+  const closureOutputRef = useRef<HTMLOutputElement | null>(null);
+  const rollInputRef = useRef<HTMLInputElement | null>(null);
+  const rollOutputRef = useRef<HTMLOutputElement | null>(null);
+
+  const handleSyncReadout = useCallback((c: number, r: number, locked: boolean) => {
+    if (closureInputRef.current) closureInputRef.current.value = String(c);
+    if (closureOutputRef.current) closureOutputRef.current.textContent = `${c}%`;
+    if (rollInputRef.current) rollInputRef.current.value = String(r);
+    if (rollOutputRef.current) rollOutputRef.current.textContent = r > 0 ? `+${r}°` : `${r}°`;
+    setIsLocked((prev) => (prev === locked ? prev : locked));
+  }, []);
 
   const handleClosureInput = (val: number) => {
     setAutoPlay(false);
-    setClosurePct(val);
     closureRef.current = val / 100;
+    if (closureOutputRef.current) closureOutputRef.current.textContent = `${val}%`;
+    const locked = val >= 72;
+    setIsLocked((prev) => (prev === locked ? prev : locked));
   };
 
   const handleRollInput = (val: number) => {
     setAutoPlay(false);
-    setRollDeg(val);
     rollRef.current = (val * Math.PI) / 180;
+    if (rollOutputRef.current) rollOutputRef.current.textContent = val > 0 ? `+${val}°` : `${val}°`;
   };
 
-  const isLocked = closurePct >= 72;
-
   return (
-    <div className="gesture-demo-3d">
+    <div ref={visibilityRef} className="gesture-demo-3d">
       <div className="gesture-3d-header">
         <div className="gesture-3d-badges">
           <span className="gesture-chip">LEFT: 21-LANDMARK 3D HAND</span>
@@ -343,59 +361,63 @@ export function GestureVisualizer() {
       </div>
 
       <div className="gesture-3d-canvas">
-        <Canvas
-          shadows
-          camera={{ position: [0, 0.35, 3.65], fov: 36 }}
-          dpr={[1, 2]}
-          gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
-        >
-          <ambientLight intensity={0.55} />
-          <directionalLight position={[3, 5, 4]} intensity={2.1} castShadow />
-          <directionalLight position={[-4, 2, 2]} intensity={1.1} color="#38bdf8" />
-          <pointLight position={[1.2, 0.6, 1.5]} intensity={1.1} color="#92db67" />
-          <LocalStudioEnvironment intensity={0.75} />
-          <VisionToInstrument3DRig
-            closureRef={closureRef}
-            rollRef={rollRef}
-            autoPlay={autoPlay}
-            instrument={instrument}
-            onSyncReadout={(c, r) => {
-              setClosurePct(c);
-              setRollDeg(r);
-            }}
-          />
-          <OrbitControls
-            enableZoom={false}
-            enablePan={false}
-            maxPolarAngle={Math.PI * 0.65}
-            minPolarAngle={Math.PI * 0.3}
-          />
-        </Canvas>
+        {hasApproached && (
+          <Canvas
+            frameloop={isVisible ? 'always' : 'never'}
+            shadows
+            camera={{ position: [0, 0.35, 3.65], fov: 36 }}
+            dpr={[1, 1.75]}
+            gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+          >
+            <ambientLight intensity={0.55} />
+            <directionalLight position={[3, 5, 4]} intensity={2.1} castShadow />
+            <directionalLight position={[-4, 2, 2]} intensity={1.1} color="#38bdf8" />
+            <pointLight position={[1.2, 0.6, 1.5]} intensity={1.1} color="#92db67" />
+            <LocalStudioEnvironment intensity={0.75} />
+            <VisionToInstrument3DRig
+              closureRef={closureRef}
+              rollRef={rollRef}
+              autoPlay={autoPlay}
+              instrument={instrument}
+              onSyncReadout={handleSyncReadout}
+            />
+            <OrbitControls
+              enableZoom={false}
+              enablePan={false}
+              enableDamping
+              dampingFactor={0.07}
+              maxPolarAngle={Math.PI * 0.65}
+              minPolarAngle={Math.PI * 0.3}
+            />
+          </Canvas>
+        )}
       </div>
 
       <div className="gesture-3d-controls">
         <label className="gesture-slider">
           <span>Pinch Closure</span>
           <input
+            ref={closureInputRef}
             type="range"
             min={0}
             max={100}
-            value={closurePct}
+            defaultValue={38}
             onChange={(e) => handleClosureInput(Number(e.target.value))}
           />
-          <output>{closurePct}%</output>
+          <output ref={closureOutputRef}>38%</output>
         </label>
 
         <label className="gesture-slider">
           <span>Wrist Axial Roll</span>
           <input
+            ref={rollInputRef}
             type="range"
             min={-65}
             max={65}
-            value={rollDeg}
+            defaultValue={0}
             onChange={(e) => handleRollInput(Number(e.target.value))}
           />
-          <output>{rollDeg > 0 ? `+${rollDeg}°` : `${rollDeg}°`}</output>
+          <output ref={rollOutputRef}>0°</output>
         </label>
       </div>
     </div>

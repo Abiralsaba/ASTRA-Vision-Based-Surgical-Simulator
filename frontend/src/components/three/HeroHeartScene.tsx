@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Float, OrbitControls, Sparkles } from '@react-three/drei';
+import { Float, OrbitControls, Sparkles, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { AnatomicalHeart3D } from './AnatomicalHeart3D';
 import { LocalStudioEnvironment } from './LocalStudioEnvironment';
+import { useViewportVisibility } from '../../hooks/useViewportVisibility';
+
+// Begin decoding the HuBMAP cardiac GLB immediately on module evaluation (parallel with startup curtain)
+useGLTF.preload('/models/cardiac-hero.glb');
 
 type HeroHeartMode = 'glass' | 'clinical' | 'xray';
 
@@ -19,12 +23,18 @@ function HeroHeartAssembly({ mode, onReady }: AssemblyProps) {
   const pulseHaloRef = useRef<THREE.Mesh>(null);
   const pulseHaloMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const pulseLightRef = useRef<THREE.PointLight>(null);
+  const renderedFramesRef = useRef(0);
   const signaledRef = useRef(false);
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
+    const dt = Math.min(0.05, delta);
     if (!signaledRef.current) {
-      signaledRef.current = true;
-      onReady();
+      renderedFramesRef.current += 1;
+      // Wait for 2 real GPU frames so shaders & IBL studio environment finish compiling behind the curtain
+      if (renderedFramesRef.current >= 2) {
+        signaledRef.current = true;
+        onReady();
+      }
     }
     const t = state.clock.getElapsedTime();
     const cycle = (t * (76 / 60)) % 1;
@@ -32,10 +42,11 @@ function HeroHeartAssembly({ mode, onReady }: AssemblyProps) {
 
     if (heartAnchor.current) {
       const idleSpin = Math.sin(t * 0.32) * 0.28;
+      const damp = 1 - Math.exp(-dt * 4.2);
       heartAnchor.current.rotation.y +=
-        (idleSpin + state.pointer.x * 0.24 - heartAnchor.current.rotation.y) * 0.06;
+        (idleSpin + state.pointer.x * 0.24 - heartAnchor.current.rotation.y) * damp;
       heartAnchor.current.rotation.x +=
-        (Math.cos(t * 0.22) * 0.05 - state.pointer.y * 0.11 - heartAnchor.current.rotation.x) * 0.06;
+        (Math.cos(t * 0.22) * 0.05 - state.pointer.y * 0.11 - heartAnchor.current.rotation.x) * damp;
     }
 
     if (ringOuterRef.current) {
@@ -119,6 +130,10 @@ export function HeroHeartScene() {
   const [mode, setMode] = useState<HeroHeartMode>('glass');
   const [ready, setReady] = useState(false);
   const [webglSupported, setWebglSupported] = useState(true);
+  const { ref: visibilityRef, isVisible } = useViewportVisibility<HTMLDivElement>({
+    eager: true,
+    activeMargin: '220px 0px',
+  });
 
   useEffect(() => {
     try {
@@ -128,17 +143,26 @@ export function HeroHeartScene() {
           (testCanvas.getContext('webgl2') || testCanvas.getContext('webgl'))
       );
       setWebglSupported(ok);
+      if (!ok) {
+        window.__astraHeroReady = true;
+        window.dispatchEvent(new CustomEvent('astra:hero-ready'));
+      }
     } catch {
       setWebglSupported(false);
+      window.__astraHeroReady = true;
+      window.dispatchEvent(new CustomEvent('astra:hero-ready'));
     }
   }, []);
 
   const handleReady = useCallback(() => {
     setReady(true);
+    window.__astraHeroReady = true;
+    window.__astraSetProgressTarget?.(0.98);
+    window.dispatchEvent(new CustomEvent('astra:hero-ready'));
   }, []);
 
   return (
-    <div className="cardiac-heart">
+    <div ref={visibilityRef} className="cardiac-heart">
       <div
         className="heart-surface"
         tabIndex={0}
@@ -150,14 +174,15 @@ export function HeroHeartScene() {
           className="heart-poster"
           style={{
             opacity: webglSupported && ready ? 0 : 1,
-            transition: 'opacity 480ms ease',
+            transition: 'opacity 640ms cubic-bezier(0.16, 1, 0.3, 1)',
             pointerEvents: 'none',
           }}
         />
         {webglSupported && (
           <Canvas
+            frameloop={isVisible ? 'always' : 'never'}
             camera={{ position: [0, 0.06, 3.65], fov: 36 }}
-            dpr={[1, 2]}
+            dpr={[1, 1.75]}
             gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
             style={{ width: '100%', height: '100%' }}
           >
@@ -170,6 +195,8 @@ export function HeroHeartScene() {
             <OrbitControls
               enableZoom={false}
               enablePan={false}
+              enableDamping
+              dampingFactor={0.07}
               maxPolarAngle={Math.PI * 0.72}
               minPolarAngle={Math.PI * 0.28}
             />
